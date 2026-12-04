@@ -8,6 +8,3 @@
 # OS / editor noise
 .DS_Store
 *.swp
-
-# Source archive (kept locally, not tracked)
-pig-freehand.zip
