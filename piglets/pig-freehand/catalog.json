@@ -1,0 +1,10 @@
+{
+  "featured": false,
+  "updatedAt": "2026-12-04",
+  "languages": ["go"],
+  "notes": [
+    "Implements the Freehand agent harness from arXiv:2612.02442 (https://github.com/microsoft/FreeHand) as a pure-Go PiG extension and fused Piglet.",
+    "Exposes a single bash(command, timeout_s?) tool with model-controlled timeouts (1..86400s), replaces the default system prompt with Freehand's verbatim ~200-word runtime description, disables threshold auto-compaction, exposes editable transcript.json memory with automatic rollback, and appends the per-turn [harness] resource meter.",
+    "The standalone Package components/freehand also works directly in plain PiG without building the Piglet."
+  ]
+}

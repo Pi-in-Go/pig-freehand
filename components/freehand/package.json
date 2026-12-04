@@ -1,0 +1,38 @@
+{
+  "name": "@pi-in-go/pig-freehand",
+  "version": "0.1.0",
+  "description": "Pure-Go Freehand agent harness extension for PiG: ~200-word non-prescriptive prompt, single bash(command, timeout_s?) primitive, editable transcript.json self-management, and per-turn resource meter",
+  "keywords": [
+    "pig-package",
+    "pigpen",
+    "freehand",
+    "harness",
+    "extension",
+    "piglet"
+  ],
+  "license": "MIT",
+  "author": "Pi-in-Go Contributors",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pi-in-Go/pig-freehand.git",
+    "directory": "components/freehand"
+  },
+  "homepage": "https://github.com/Pi-in-Go/pig-freehand/tree/main/components/freehand#readme",
+  "bugs": {
+    "url": "https://github.com/Pi-in-Go/pig-freehand/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "extensions",
+    "README.md",
+    "LICENSE",
+    "provenance.json"
+  ],
+  "pi": {
+    "extensions": [
+      "extensions/freehand"
+    ]
+  }
+}
