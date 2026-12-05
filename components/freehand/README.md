@@ -10,7 +10,7 @@ The package's default extension is **Minimal Freehand**. [`freehand-minimal`](..
 
 Enhanced composes a Freehand preamble with native project context, skill metadata, appended instructions, and extension sections. Existing user system-prompt content is preserved as additional instructions. Neither variant repeats the API tool declarations in prose. Skills are advertised by metadata and loaded on demand, not all inserted in full.
 
-For standalone loading, select **one** entrypoint with `pig -e <path-to-entrypoint>`. Do not load both variants together: both register as `freehand`. `pig install ./components/freehand` installs the default Minimal entrypoint only. The strict resource ceiling applies when running [`freehand-minimal`](../../piglets/freehand-minimal/piglet.yaml).
+For standalone loading, select **one** entrypoint with `pig -e <path-to-entrypoint>`. Do not load both variants together: they provide the same Bash tool and session hooks. `pig install ./components/freehand` installs the default Minimal entrypoint only. The strict resource ceiling applies when running [`freehand-minimal`](../../piglets/freehand-minimal/piglet.yaml).
 
 ## What it does
 

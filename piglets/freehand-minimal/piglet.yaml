@@ -2,7 +2,7 @@
 name: freehand-minimal
 description: "Go port of Microsoft Research's Freehand harness (arXiv:2612.02442) as a fused PiG Piglet: ~200-word prompt, single bash(command, timeout_s?) primitive, editable transcript.json memory, and per-turn resource meter."
 release:
-  version: 0.1.0
+  version: 0.1.1
 build:
   targets: [linux/amd64, linux/arm64, darwin/arm64, darwin/amd64, windows/amd64]
   extensionRealization: fused

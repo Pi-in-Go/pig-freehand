@@ -7,6 +7,6 @@
   "notes": [
     "Enhanced Freehand Piglet for the arXiv:2612.02442 harness (https://github.com/microsoft/FreeHand).",
     "Selects the thin freehand-enhanced entrypoint so Freehand keeps PiG project, skill, and extension prompt sections. Adds CodeMode, tool search, and the MCP adapter, and discovers workspace and user extensions and skills. Native built-in tools stay excluded.",
-    "Do not install this entrypoint beside extensions/freehand. Both register as freehand."
+    "Do not install this entrypoint beside extensions/freehand. Both provide the same Bash tool and session hooks."
   ]
 }

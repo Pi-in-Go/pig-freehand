@@ -39,7 +39,11 @@ func newExtension(opts runtimeOptions) *sdk.Extension {
 
 	rt := &runtimeState{opts: opts}
 
-	ext := sdk.New("freehand")
+	name := "freehand"
+	if opts.enhanced {
+		name = "freehand-enhanced"
+	}
+	ext := sdk.New(name)
 	rt.registerTools(ext)
 	rt.registerLifecycle(ext)
 	rt.registerCommands(ext)
