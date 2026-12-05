@@ -1,5 +1,7 @@
 # Freehand memory and metering, with PiG's native resource integrations.
-name: pig-freehand-enhanced
+# The freehand origin is the thin entrypoint: Piglet YAML cannot pass the
+# prompt-composition flag, and both factories register as "freehand".
+name: freehand-enhanced
 description: "Freehand Enhanced: editable memory and resource metering with CodeMode, MCP, and skills."
 release:
   version: 0.1.0
@@ -7,11 +9,14 @@ build:
   targets: [linux/amd64, linux/arm64, darwin/arm64, darwin/amd64, windows/amd64]
   extensionRealization: fused
 
+packages:
+  freehand: local:../../components/freehand
+
 # No native built-in tools, including through CodeMode. Freehand supplies Bash.
 tools: []
 extensions:
   - name: freehand
-    origins: [local:./components/freehand/extensions/freehand-enhanced]
+    origins: [local:../../components/freehand/extensions/freehand-enhanced]
     tools: [bash]
   # These scoping entries retain the built-in integrations and all MCP tools.
   - name: codemode

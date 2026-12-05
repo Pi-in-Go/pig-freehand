@@ -1,0 +1,12 @@
+{
+  "featured": false,
+  "updatedAt": "2026-12-04",
+  "languages": [
+    "go"
+  ],
+  "notes": [
+    "Minimal Freehand Piglet for the arXiv:2612.02442 harness (https://github.com/microsoft/FreeHand).",
+    "Selects the @pi-in-go/pig-freehand package, exposes one Bash tool, and uses the exact short runtime prompt. Strips CodeMode, tool search, and MCP. No ambient extension or skill discovery.",
+    "The standalone Package components/freehand also installs into plain PiG without this Piglet."
+  ]
+}

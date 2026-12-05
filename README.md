@@ -6,8 +6,8 @@ Pure-Go [PiG](https://github.com/MichaelKinsy/PiG) extension and fused Piglet im
 
 | Variant | Run from this checkout | Capabilities |
 |---|---|---|
-| **Minimal Freehand** | `pig --piglet ./piglet.yaml` | Bash only; no ambient extensions, MCP, or skills; exact Freehand prompt. |
-| **Freehand Enhanced** | `pig --piglet ./piglet-enhanced.yaml` | Bash and CodeMode, configured MCP servers, and workspace/user extensions and skills. No native built-in tools. |
+| **freehand-minimal** | `pig --piglet ./dist/staged/piglets/freehand-minimal/piglet.yaml` | Bash only; no ambient extensions, MCP, or skills; exact Freehand prompt. |
+| **freehand-enhanced** | `pig --piglet ./dist/staged/piglets/freehand-enhanced/piglet.yaml` | Bash and CodeMode, configured MCP servers, and workspace/user extensions and skills. No native built-in tools. |
 
 Both variants share editable memory, rollback, the resource meter, and the two-row footer. Tools are declared through the native model API, not repeated as a prose inventory. Enhanced uses Freehand as its preamble while retaining PiG's project instructions, skill metadata, appended user instructions, and extension sections such as MCP server summaries. It does not add stock PiG's tool inventory or generic rules. User `SYSTEM.md`/`--system-prompt` content is preserved as additional instructions rather than replacing Freehand's memory instructions.
 
@@ -28,50 +28,50 @@ Enhanced enables CodeMode even without an MCP server. Its `tools: []` ceiling ex
 pig-freehand/
 ├── LICENSE
 ├── README.md
-├── piglet.yaml                       # Minimal Freehand Piglet
-├── piglet-enhanced.yaml              # Freehand Enhanced Piglet
+├── scripts/stage-piglets.sh        # copies each Piglet so PiG can select it
 ├── components/
-│   └── freehand/                      # Standalone installable PiG Package (@pi-in-go/pig-freehand)
+│   └── freehand/                      # Installable PiG Package (@pi-in-go/pig-freehand)
 │       ├── LICENSE
 │       ├── README.md
-│       ├── package.json
+│       ├── package.json               # publishes extensions/freehand only
 │       ├── provenance.json
 │       └── extensions/
-│           ├── freehand/
-│               ├── go.mod             # Requires github.com/MichaelKinsy/PiG/extensions/sdk v0.9.0
-│               ├── extension.go       # Extension() factory, lifecycle hooks, /freehand command
-│               ├── prompt.go          # FreeHand prompt with PiG image syntax
-│               ├── bash.go            # Single bash(command, timeout_s?) primitive
-│               ├── proc_unix.go       # Process-group isolation & kill (Unix)
-│               ├── proc_windows.go    # Process termination fallback (Windows)
-│               ├── transcript.go      # Editable transcript.json sync, validation & rollback
-│               ├── meter.go           # Token/cache/cost accounting, pricing & status footer
-│               ├── config.go          # Reads freehand.json from PiG's configuration root
-│               ├── *_test.go          # Unit tests and SDK wire tests
-│               └── e2e/               # End-to-end tests with the system PiG
-│           └── freehand-enhanced/     # Thin Enhanced factory; shares the same runtime
+│           ├── freehand/              # the extension; registers "freehand"
+│           │   ├── go.mod             # Requires github.com/MichaelKinsy/PiG/extensions/sdk v0.9.0
+│           │   ├── extension.go       # Extension() factory, lifecycle hooks, /freehand command
+│           │   ├── prompt.go          # FreeHand prompt with PiG image syntax
+│           │   ├── bash.go            # Single bash(command, timeout_s?) primitive
+│           │   ├── proc_unix.go       # Process-group isolation & kill (Unix)
+│           │   ├── proc_windows.go    # Process termination fallback (Windows)
+│           │   ├── transcript.go      # Editable transcript.json sync, validation & rollback
+│           │   ├── meter.go           # Token/cache/cost accounting, pricing & status footer
+│           │   ├── config.go          # Reads freehand.json from PiG's configuration root
+│           │   ├── *_test.go          # Unit tests and SDK wire tests
+│           │   └── e2e/               # End-to-end tests with the system PiG
+│           └── freehand-enhanced/     # Thin entrypoint; not a second installable member
 └── piglets/
-    └── pig-freehand/                  # Piglet documentation and metadata
-        ├── README.md
-        ├── catalog.json
-        └── provenance.json
+    ├── freehand-minimal/              # Bash only; exact Freehand prompt
+    │   └── piglet.yaml
+    └── freehand-enhanced/             # CodeMode, MCP, and skills
+        └── piglet.yaml
 ```
 
 ## Verify and run with devenv
 
 From the repository root, run the checks with `devenv test`. The environment provides the development tools and uses your installed `pig` from `PATH`. The checks were verified with PiG 0.9.0.
 
-The checks validate the package and both manifests, then run the colocated unit and SDK wire tests with the SDK staged by PiG. The end-to-end suite runs separately in the extension's `e2e` package. Both suites use Go's race detector. The end-to-end suite uses local mock model and MCP servers and needs no provider credentials. It covers both variants, native skills and MCP exposure, context edits, and resume.
+The checks validate the package, stage both Piglets, validate those copies, then run the colocated unit and SDK wire tests with the SDK staged by PiG. The end-to-end suite runs separately in the extension's `e2e` package. Both suites use Go's race detector. The end-to-end suite uses local mock model and MCP servers and needs no provider credentials. It covers both variants, native skills and MCP exposure, context edits, and resume.
 
-To start the Piglet with your configured model, run this command from the repository root.
+PiG rejects a Piglet path that escapes its own directory, so the authored manifests cannot be selected directly. Stage them first. From the repository root:
 
 ```bash
-devenv shell -- pig --piglet ./piglet.yaml
+sh scripts/stage-piglets.sh
+devenv shell -- pig --piglet ./dist/staged/piglets/freehand-minimal/piglet.yaml
 # Or use the Enhanced variant:
-devenv shell -- pig --piglet ./piglet-enhanced.yaml
+devenv shell -- pig --piglet ./dist/staged/piglets/freehand-enhanced/piglet.yaml
 ```
 
-For package installation and fused binary builds, see the [Piglet README](piglets/pig-freehand/README.md).
+For package installation and fused binary builds, see the [freehand-minimal](piglets/freehand-minimal/README.md) and [freehand-enhanced](piglets/freehand-enhanced/README.md) Piglet READMEs.
 
 ## Configuration & Commands
 

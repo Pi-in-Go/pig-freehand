@@ -1,6 +1,8 @@
 {
   "origin": "port",
-  "authors": ["Pi-in-Go Contributors"],
+  "authors": [
+    "Pi-in-Go Contributors"
+  ],
   "license": "MIT",
   "licenseFile": "../../LICENSE",
   "upstreams": [

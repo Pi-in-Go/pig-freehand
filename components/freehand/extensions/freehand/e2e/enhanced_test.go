@@ -94,7 +94,7 @@ func TestRealPiGEnhancedNativeIntegrations(t *testing.T) {
 	minimal := fixture.manifest
 	fixture.manifest = os.Getenv("PIG_FREEHAND_TEST_ENHANCED_PIGLET")
 	if fixture.manifest == "" {
-		t.Fatal("PIG_FREEHAND_TEST_ENHANCED_PIGLET must point to piglet-enhanced.yaml")
+		t.Fatal("PIG_FREEHAND_TEST_ENHANCED_PIGLET must point to the staged freehand-enhanced Piglet (run scripts/e2e_verify.sh)")
 	}
 	writeFixture := func(path, text string) {
 		t.Helper()

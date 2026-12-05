@@ -145,7 +145,7 @@ func newPiGFixture(t *testing.T, providerURL string) pigFixture {
 	}
 	pigletPath := strings.TrimSpace(os.Getenv("PIG_FREEHAND_TEST_PIGLET"))
 	if pigletPath == "" {
-		t.Fatalf("PIG_FREEHAND_TEST_PIGLET must point to piglet.yaml (run scripts/e2e_verify.sh)")
+		t.Fatalf("PIG_FREEHAND_TEST_PIGLET must point to the staged freehand-minimal Piglet (run scripts/e2e_verify.sh)")
 	}
 
 	tmp := t.TempDir()

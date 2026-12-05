@@ -27,9 +27,10 @@ export PI_OFFLINE=1
 echo "=== 1. Validate component Package ==="
 pig package validate "$REPO_ROOT/components/freehand"
 
-echo "=== 2. Validate Piglet ==="
-pig piglet validate "$REPO_ROOT/piglet.yaml"
-pig piglet validate "$REPO_ROOT/piglet-enhanced.yaml"
+echo "=== 2. Stage and validate Piglets ==="
+sh "$REPO_ROOT/scripts/stage-piglets.sh"
+pig piglet validate "$REPO_ROOT/dist/staged/piglets/freehand-minimal/piglet.yaml"
+pig piglet validate "$REPO_ROOT/dist/staged/piglets/freehand-enhanced/piglet.yaml"
 
 echo "=== 3. Run unit and SDK wire tests ==="
 SDK_DIR="$(pig reload --sdk-path)"
@@ -53,8 +54,8 @@ cp "$EXT_DIR/go.mod" "$TEST_DIR/freehand.mod"
   )
 
   echo "=== 5. Run end-to-end tests with the system PiG ==="
-  PIG_FREEHAND_TEST_PIGLET="$REPO_ROOT/piglet.yaml" \
-    PIG_FREEHAND_TEST_ENHANCED_PIGLET="$REPO_ROOT/piglet-enhanced.yaml" \
+  PIG_FREEHAND_TEST_PIGLET="$REPO_ROOT/dist/staged/piglets/freehand-minimal/piglet.yaml" \
+    PIG_FREEHAND_TEST_ENHANCED_PIGLET="$REPO_ROOT/dist/staged/piglets/freehand-enhanced/piglet.yaml" \
     go test -modfile="$TEST_DIR/freehand.mod" -race -tags=e2e -count=1 -v ./e2e
 )
 
