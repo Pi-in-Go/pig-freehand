@@ -16,3 +16,9 @@ func NewForTest(now func() time.Time, root string) *sdk.Extension {
 		configPath:  filepath.Join(root, "config.json"),
 	})
 }
+
+func NewEnhancedForTest(now func() time.Time, root string) *sdk.Extension {
+	return newExtension(runtimeOptions{
+		now: now, scratchRoot: root, configPath: filepath.Join(root, "config.json"), enhanced: true,
+	})
+}

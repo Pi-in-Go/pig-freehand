@@ -24,3 +24,8 @@ extensions:
 discovery:
   extensions: []
   skills: []
+
+# Resource policy belongs here, not in runtime SetActiveTools calls. In
+# particular, MCP must not auto-activate CodeMode in the Minimal variant.
+strip:
+  extensions: [codemode, tool-search, mcp]

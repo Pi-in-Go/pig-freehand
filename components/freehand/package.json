@@ -1,7 +1,7 @@
 {
   "name": "@pi-in-go/pig-freehand",
   "version": "0.1.0",
-  "description": "Pure-Go Freehand agent harness extension for PiG: ~200-word non-prescriptive prompt, single bash(command, timeout_s?) primitive, editable transcript.json self-management, and per-turn resource meter",
+  "description": "Pure-Go Minimal and Enhanced Freehand harness for PiG: editable transcript memory, resource metering, and optional native CodeMode, MCP, and skills",
   "keywords": [
     "pig-package",
     "pigpen",

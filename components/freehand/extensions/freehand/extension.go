@@ -16,6 +16,7 @@ import (
 )
 
 type runtimeOptions struct {
+	enhanced    bool
 	now         func() time.Time
 	scratchRoot string
 	configPath  string
@@ -24,6 +25,11 @@ type runtimeOptions struct {
 // Extension registers Freehand with PiG.
 func Extension() *sdk.Extension {
 	return newExtension(runtimeOptions{})
+}
+
+// EnhancedExtension preserves PiG's project, skill, and extension instructions.
+func EnhancedExtension() *sdk.Extension {
+	return newExtension(runtimeOptions{enhanced: true})
 }
 
 func newExtension(opts runtimeOptions) *sdk.Extension {
@@ -162,9 +168,17 @@ func (s *runtimeState) registerLifecycle(ext *sdk.Extension) {
 		}
 		s.mu.Unlock()
 
-		ctx.SetActiveTools([]string{bashToolName})
 		if err != nil {
 			return err
+		}
+		if s.opts.enhanced {
+			tools, err := ctx.GetActiveTools()
+			if err != nil {
+				return err
+			}
+			if !slices.Contains(tools, "codemode") {
+				ctx.SetActiveTools(append(tools, "codemode"))
+			}
 		}
 		s.refreshFooter(ctx)
 		return nil

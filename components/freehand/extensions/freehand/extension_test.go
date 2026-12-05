@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,9 @@ func TestRegistrationSingleBashToolAndHandlers(t *testing.T) {
 		t.Fatalf("expected single tool named bash, got %q", tool.Name)
 	}
 
+	h.mu.Lock()
+	h.activeTools = []string{"bash", "other_tool"}
+	h.mu.Unlock()
 	resp := h.emit(sdk.EventSessionStart, map[string]any{})
 	if resp.Error != nil {
 		t.Fatalf("session_start error: %+v", resp.Error)
@@ -47,8 +51,8 @@ func TestRegistrationSingleBashToolAndHandlers(t *testing.T) {
 	h.mu.Lock()
 	active := append([]string(nil), h.activeTools...)
 	h.mu.Unlock()
-	if len(active) != 1 || active[0] != "bash" {
-		t.Fatalf("expected active tools [bash], got %v", active)
+	if !slices.Equal(active, []string{"bash", "other_tool"}) {
+		t.Fatalf("Freehand must leave tool policy to the Piglet, got %v", active)
 	}
 }
 
@@ -110,6 +114,9 @@ func TestSystemPromptVerbatimAndCompactionCancelled(t *testing.T) {
 
 	wantPath := scratchTranscript(t, sessionDir)
 	for label, sp := range map[string]string{"customPrompt": customPrompt, "systemPrompt": directPrompt} {
+		if strings.Contains(sp, "Tool: bash") || strings.Contains(sp, "<tools>") {
+			t.Fatalf("%s must not repeat the native tool declarations: %q", label, sp)
+		}
 		if !strings.Contains(sp, "Nothing else is decided for you.") {
 			t.Fatalf("%s missing core Freehand statement: %q", label, sp)
 		}
@@ -426,5 +433,55 @@ func TestConfigOverridesAndOutputTruncation(t *testing.T) {
 	matches, err := filepath.Glob(filepath.Join(filepath.Dir(scratchTranscript(t, sessionDir)), "log", "outputs", "turn_*.txt"))
 	if err != nil || len(matches) != 1 {
 		t.Fatalf("expected saved full output under log/outputs/, got %v (err=%v)", matches, err)
+	}
+}
+
+func TestEnhancedPreservesNativePromptInputsAndToolSelection(t *testing.T) {
+	cwd := t.TempDir()
+	h := startHost(t, freehand.NewEnhancedForTest(time.Now, filepath.Join(cwd, "scratch")), cwd)
+	h.mu.Lock()
+	h.activeTools = []string{"bash", "read", "user_tool"}
+	h.mu.Unlock()
+	for range 2 {
+		response := h.emit(sdk.EventSessionStart, map[string]any{})
+		if response.Error != nil {
+			t.Fatalf("session_start: %+v", response.Error)
+		}
+	}
+	h.mu.Lock()
+	active := slices.Clone(h.activeTools)
+	h.mu.Unlock()
+	if !slices.Equal(active, []string{"bash", "read", "user_tool", "codemode"}) {
+		t.Fatalf("Enhanced must add CodeMode without removing or duplicating tools: %v", active)
+	}
+	response := h.emit(sdk.EventBeforeAgentStart, map[string]any{
+		"systemPromptOptions": map[string]any{
+			"customPrompt": "USER_SYSTEM_INSTRUCTIONS", "appendSystemPrompt": "USER_APPEND_INSTRUCTIONS",
+			"sections":      map[string]any{"mcp_servers": "MCP_SERVER_SUMMARY", "user_section": "EXTENSION_INSTRUCTIONS"},
+			"contextFiles":  []any{map[string]any{"path": "AGENTS.md", "content": "PROJECT_INSTRUCTIONS"}},
+			"skills":        []any{map[string]any{"name": "review", "description": "Review code", "filePath": "/skills/review/SKILL.md"}},
+			"selectedTools": active,
+		},
+	})
+	if response.Error != nil {
+		t.Fatalf("before_agent_start: %+v", response.Error)
+	}
+	options, _ := response.Result["_pigPromptOptions"].(map[string]any)
+	prompt, _ := options["customPrompt"].(string)
+	if !strings.Contains(prompt, "Nothing else is decided for you.") || strings.Contains(prompt, "Tool: bash") {
+		t.Fatalf("incorrect Enhanced preamble: %q", prompt)
+	}
+	if result, _ := response.Result["_pigPromptResult"].(map[string]any); result["systemPrompt"] != nil {
+		t.Fatal("Enhanced must not force an exact system prompt")
+	}
+	raw, _ := json.Marshal(options)
+	for _, marker := range []string{"USER_SYSTEM_INSTRUCTIONS", "USER_APPEND_INSTRUCTIONS", "MCP_SERVER_SUMMARY", "EXTENSION_INSTRUCTIONS", "PROJECT_INSTRUCTIONS", "/skills/review/SKILL.md"} {
+		if !strings.Contains(string(raw), marker) {
+			t.Fatalf("Enhanced lost %q from native prompt inputs: %s", marker, raw)
+		}
+	}
+	compact := h.emit(sdk.EventSessionBeforeCompact, map[string]any{})
+	if compact.Error != nil || compact.Result["cancel"] != true {
+		t.Fatal("Enhanced must retain model-managed context")
 	}
 }

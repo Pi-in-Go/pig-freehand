@@ -2,9 +2,19 @@
 
 Pure-Go [PiG](https://github.com/MichaelKinsy/PiG) extension implementing the **Freehand** agent harness from [*Freehand: The Bitter Lesson Comes to Agent Harnesses*](https://arxiv.org/abs/2612.02442) ([microsoft/FreeHand](https://github.com/microsoft/FreeHand)).
 
+## Variants
+
+The package's default extension is **Minimal Freehand**. The repository's `piglet.yaml` selects Bash only and disables CodeMode, MCP, and ambient extension/skill discovery. Tool restrictions are enforced by the manifest, not by resetting the active tool selection in Go.
+
+**Freehand Enhanced** uses the thin `extensions/freehand-enhanced` entrypoint and the repository's `piglet-enhanced.yaml`. It shares the same runtime, adds CodeMode to PiG's active tools without replacing the other selections, and permits PiG's native MCP integration and workspace/user resource discovery. Its manifest retains PiG's normal built-in tools; Freehand supplies the Bash override.
+
+Enhanced composes a Freehand preamble with native project context, skill metadata, appended instructions, and extension sections. Existing user system-prompt content is preserved as additional instructions. Neither variant repeats the API tool declarations in prose. Skills are advertised by metadata and loaded on demand, not all inserted in full.
+
+For standalone loading, select **one** entrypoint with `pig -e <path-to-entrypoint>`. Do not load both variants together. `pig install ./components/freehand` installs the default Minimal entrypoint; the strict resource ceiling applies when running its Piglet.
+
 ## What it does
 
-- **A1 (Strategy):** Uses FreeHand's short runtime description on `before_agent_start` and fills in the active transcript path and PiG image syntax.
+- **A1 (Strategy):** Uses Freehand's short runtime description on `before_agent_start` and fills in the active transcript path and PiG image syntax.
 - **A2 (Execution):** Exposes one `bash(command, description, timeout_s?)` tool. Commands in the same response run in order. Bash defaults to 120 seconds, accepts 1 to 86,400 seconds per call, and stops when PiG cancels the tool. The collapsed tool card shows the call's description; press Ctrl+O to reveal the raw command. Tool output keeps PiG's normal preview. Full shell output is available under `$FREEHAND_SESSION/log/outputs/` until the session closes.
 - **A3 (Memory and meter):** Cancels PiG's automatic compaction and checks the temporary `transcript.json` for edits. Malformed edits restore the previous working context. When the provider rejects an edit with a recognized validation error, Freehand restores the last accepted context and retries through PiG. Accepted edits and meter messages are saved through the PiG SDK in the native session file.
 

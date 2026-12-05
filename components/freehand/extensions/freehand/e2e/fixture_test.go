@@ -26,7 +26,9 @@ type capturedRequest struct {
 }
 
 func writeSSEToolCall(w http.ResponseWriter, callID, name string, args map[string]any, promptTok, compTok int) {
-	args["description"] = "Run the fixture command"
+	if name == "bash" {
+		args["description"] = "Run the fixture command"
+	}
 	argsJSON, _ := json.Marshal(args)
 	chunks := []map[string]any{
 		{

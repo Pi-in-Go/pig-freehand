@@ -177,6 +177,10 @@ func (h *fakeHost) handleHostCall(id string, call *wireCall) {
 		if args["method"] == "getBranch" {
 			result = []any{}
 		}
+	case "getActiveTools":
+		h.mu.Lock()
+		result = map[string]any{"tools": append([]string{}, h.activeTools...)}
+		h.mu.Unlock()
 	case "setActiveTools":
 		if rawTools, ok := args["tools"].([]any); ok {
 			tools := make([]string, 0, len(rawTools))

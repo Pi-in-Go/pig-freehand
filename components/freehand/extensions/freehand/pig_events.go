@@ -291,6 +291,20 @@ func (s *runtimeState) onBeforeAgentStart(ctx sdk.Context, event map[string]any)
 	if err != nil {
 		return nil, err
 	}
+	if s.opts.enhanced {
+		// Use PiG's native composition, not an exact forced prompt. A custom
+		// preamble omits its prose tool inventory while retaining context,
+		// skills, append text, and extension sections such as mcp_servers.
+		if previous, _ := options["customPrompt"].(string); previous != "" {
+			appended, _ := options["appendSystemPrompt"].(string)
+			if appended != "" {
+				previous += "\n\n" + appended
+			}
+			options["appendSystemPrompt"] = previous
+		}
+		options["customPrompt"] = prompt
+		return nil, nil
+	}
 	options["customPrompt"] = prompt
 	*sections = (*sections)[:0]
 	return struct {

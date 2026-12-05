@@ -29,6 +29,7 @@ pig package validate "$REPO_ROOT/components/freehand"
 
 echo "=== 2. Validate Piglet ==="
 pig piglet validate "$REPO_ROOT/piglet.yaml"
+pig piglet validate "$REPO_ROOT/piglet-enhanced.yaml"
 
 echo "=== 3. Run unit and SDK wire tests ==="
 SDK_DIR="$(pig reload --sdk-path)"
@@ -41,8 +42,19 @@ cp "$EXT_DIR/go.mod" "$TEST_DIR/freehand.mod"
   export GOWORK=off
   go test -modfile="$TEST_DIR/freehand.mod" -race -count=1 -v .
 
-  echo "=== 4. Run end-to-end tests with the system PiG ==="
+  echo "=== 4. Compile the thin Enhanced entrypoint ==="
+  cp "$REPO_ROOT/components/freehand/extensions/freehand-enhanced/go.mod" "$TEST_DIR/enhanced.mod"
+  go mod edit -modfile="$TEST_DIR/enhanced.mod" \
+    -replace="github.com/MichaelKinsy/PiG/extensions/sdk=$SDK_DIR" \
+    -replace="github.com/Pi-in-Go/pig-freehand/components/freehand/extensions/freehand=$EXT_DIR"
+  (
+    cd "$REPO_ROOT/components/freehand/extensions/freehand-enhanced"
+    go test -modfile="$TEST_DIR/enhanced.mod" -race -count=1 -v .
+  )
+
+  echo "=== 5. Run end-to-end tests with the system PiG ==="
   PIG_FREEHAND_TEST_PIGLET="$REPO_ROOT/piglet.yaml" \
+    PIG_FREEHAND_TEST_ENHANCED_PIGLET="$REPO_ROOT/piglet-enhanced.yaml" \
     go test -modfile="$TEST_DIR/freehand.mod" -race -tags=e2e -count=1 -v ./e2e
 )
 
