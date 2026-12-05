@@ -1,13 +1,11 @@
 # freehand-enhanced
 
-Freehand with CodeMode, configured MCP servers, and skills. Native built-in tools stay off, including through CodeMode.
+A Freehand agent with CodeMode, configured MCP servers, and workspace and user extensions and skills.
 
-## Install
+The agent preserves PiG's project, skill, and extension instructions alongside Freehand's editable conversation memory and resource meter. PiG's native built-in tools remain disabled, including through CodeMode.
 
-```bash
-pig piglet pull 'github:Pi-in-Go/pig-freehand/freehand-enhanced@0.1.0'
-```
+Configure MCP servers and skills in PiG. Bash and enabled integrations retain their normal host access; this agent is not a security sandbox.
 
-Pull prints the binary path. Run that file.
+See the [project README](../../README.md#availability) for release availability and the [development guide](../../docs/development.md) for source execution.
 
-Configure MCP servers and skills in PiG. For the exact Freehand prompt and no ambient resources, use [freehand-minimal](../freehand-minimal/README.md).
+For the minimal prompt and no ambient resources, see [freehand-minimal](../freehand-minimal/README.md).

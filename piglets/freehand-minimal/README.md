@@ -1,13 +1,9 @@
 # freehand-minimal
 
-Bash-only Freehand Piglet. It uses the Freehand prompt and does not enable CodeMode, MCP, or skill discovery.
+A minimal Freehand agent for PiG: Bash execution, editable conversation memory, and resource metering.
 
-## Install
+This agent uses the short Freehand prompt and disables CodeMode, MCP, and ambient extension and skill discovery. PiG's native built-in tools are not exposed.
 
-```bash
-pig piglet pull 'github:Pi-in-Go/pig-freehand/freehand-minimal@0.1.0'
-```
+See the [project README](../../README.md#availability) for release availability and the [development guide](../../docs/development.md) for source execution.
 
-Pull prints the binary path. Run that file.
-
-The extension package alone, without this Piglet's limits, is [`components/freehand`](../../components/freehand). For CodeMode, MCP, and skills, use [freehand-enhanced](../freehand-enhanced/README.md).
+For CodeMode, MCP, and skills, see [freehand-enhanced](../freehand-enhanced/README.md).

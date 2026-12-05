@@ -1,49 +1,49 @@
 # pig-freehand
 
-Go extension and fused [PiG](https://github.com/MichaelKinsy/PiG) Piglets for the Freehand agent harness.
+Freehand agents for [PiG](https://github.com/MichaelKinsy/PiG), implemented in Go.
 
-Freehand is Microsoft Research's short-prompt harness ([paper](https://arxiv.org/abs/2612.02442), [FreeHand](https://github.com/microsoft/FreeHand)).
+Based on Microsoft Research's [FreeHand](https://github.com/microsoft/FreeHand) and the paper [*Freehand: The Bitter Lesson Comes to Agent Harnesses*](https://arxiv.org/abs/2612.02442), the agents combine a short system prompt, shell execution, editable conversation memory, and resource metering.
 
-## Install
+## Agents
 
-```bash
-pig piglet pull 'github:Pi-in-Go/pig-freehand/freehand-minimal@0.1.0'
-pig piglet pull 'github:Pi-in-Go/pig-freehand/freehand-enhanced@0.1.0'
-```
-
-Pull prints the binary path. Run that file.
-
-| Piglet | Includes |
+| Agent | Capabilities |
 |---|---|
-| **freehand-minimal** | Bash only. The Freehand prompt. No CodeMode, MCP, or skill discovery. |
-| **freehand-enhanced** | Bash, CodeMode, configured MCP servers, and skills. No native built-in tools. |
+| `freehand-minimal` | Bash execution with the minimal Freehand prompt. No CodeMode, MCP, or ambient extension and skill discovery. |
+| `freehand-enhanced` | Bash, CodeMode, configured MCP servers, and workspace and user extensions and skills. PiG's native built-in tools remain disabled. |
 
-Both keep an editable transcript, rollback, and a resource meter. Tools are declared to the model API. Enhanced keeps PiG project, skill, and MCP instructions, and does not enable PiG's built-in file tools.
+Both agents provide:
 
-Configure MCP servers and skills in PiG. Freehand options go in `freehand.json` under PiG's configuration root. `/freehand status`, `/freehand transcript`, and `/freehand reset-meter` report the session.
+- An editable conversation transcript with validation and rollback.
+- Persistent transcript edits in PiG's session history.
+- Context, token usage, cost, and elapsed-time metering.
+- A terminal footer with session details and context estimates.
 
-To add the extension to an existing PiG session, without either Piglet:
+Enhanced preserves PiG's project instructions and skill and extension metadata. Configure MCP servers and skills through PiG's settings. Neither agent is a security sandbox: Bash and enabled integrations retain their normal host access.
 
-```bash
-pig install 'git:https://github.com/Pi-in-Go/pig-freehand.git@freehand-minimal/v0.1.0#subdirectory=components%2Ffreehand'
-```
+## Availability
 
-That installs the Minimal entrypoint only.
+Prebuilt releases have not been published. The [release workflow](.github/workflows/release.yml) is configured to build signed agent binaries; downloads will appear on the [releases page](https://github.com/Pi-in-Go/pig-freehand/releases) after a successful release.
+
+To run an agent from source, follow the [development guide](docs/development.md).
+
+## Configuration
+
+Set extension options in `freehand.json` under PiG's configuration root. See the [extension reference](components/freehand/README.md#configuration) for supported settings.
+
+| Command | Purpose |
+|---|---|
+| `/freehand status` | Display session and usage metrics. |
+| `/freehand transcript` | Display the editable transcript path. |
+| `/freehand reset-meter` | Reset resource counters. |
 
 ## Development
 
-Stage, then validate or build:
+The reusable extension is in `components/freehand/`. Agent declarations are in `piglets/freehand-minimal/` and `piglets/freehand-enhanced/`.
 
-```bash
-sh scripts/stage-piglets.sh
-pig piglet validate dist/staged/piglets/freehand-minimal/piglet.yaml
-pig piglet validate dist/staged/piglets/freehand-enhanced/piglet.yaml
-```
+See the [development guide](docs/development.md) for source execution and testing, and the [release guide](docs/releases.md) for publication.
 
-`devenv test` runs the package, Piglet, and end-to-end checks.
+## Attribution and license
 
-A release is the tag `freehand-<variant>/v<version>`, for example `freehand-minimal/v0.1.0`. The tag version must match `release.version` in that Piglet. CI builds the signed binaries and publishes the GitHub Release. The signing key is the `PIGLET_SIGNING_KEY` repository secret. The public key is [`release-keys/freehand.key.pub`](release-keys/freehand.key.pub).
+Adapted from [Microsoft FreeHand](https://github.com/microsoft/FreeHand/tree/a60d2bf0c0f1d26d81b2767942be0ee86b394fa9), by Zezi Zeng, Yuke Zhao, Muzhao Tian, Yifan Yang, Qi Dai, Bei Liu, Kai Qiu, Bohan Zhuang, Jihua Zhu, and Chong Luo, Microsoft Research.
 
-## Credits
-
-Zezi Zeng, Yuke Zhao, Muzhao Tian, Yifan Yang, Qi Dai, Bei Liu, Kai Qiu, Bohan Zhuang, Jihua Zhu, and Chong Luo, Microsoft Research. FreeHand revision `a60d2bf`, MIT License. PiG is [github.com/MichaelKinsy/PiG](https://github.com/MichaelKinsy/PiG), MIT License.
+Distributed under the [MIT License](LICENSE), including the Microsoft copyright notice. Upstream references are recorded in the [component provenance](components/freehand/provenance.json).
