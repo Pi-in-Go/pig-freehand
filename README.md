@@ -20,11 +20,27 @@ Both agents provide:
 
 Enhanced preserves PiG's project instructions and skill and extension metadata. Configure MCP servers and skills through PiG's settings. Neither agent is a security sandbox: Bash and enabled integrations retain their normal host access.
 
-## Availability
+## Install
 
-Prebuilt releases have not been published. The [release workflow](.github/workflows/release.yml) is configured to build signed agent binaries; downloads will appear on the [releases page](https://github.com/Pi-in-Go/pig-freehand/releases) after a successful release.
+Install either agent with PiG:
 
-To run an agent from source, follow the [development guide](docs/development.md).
+```sh
+pig piglet pull 'github:Pi-in-Go/pig-freehand/freehand-minimal@0.1.1'
+# Or install Enhanced:
+pig piglet pull 'github:Pi-in-Go/pig-freehand/freehand-enhanced@0.1.1'
+```
+
+PiG verifies the signed release and prints the installed binary path. Run that binary to start the agent. Configure a model provider through PiG before starting a session.
+
+Version 0.1.1 provides binaries for Linux (amd64 and arm64), macOS (Intel and Apple silicon), and Windows (amd64). Downloads, checksums, and signed release indexes are on the [releases page](https://github.com/Pi-in-Go/pig-freehand/releases). The public signing key is [freehand.key.pub](release-keys/freehand.key.pub).
+
+To update an installed agent:
+
+```sh
+pig piglet update freehand-minimal
+# Or:
+pig piglet update freehand-enhanced
+```
 
 ## Configuration
 

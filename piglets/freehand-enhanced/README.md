@@ -6,6 +6,12 @@ The agent preserves PiG's project, skill, and extension instructions alongside F
 
 Configure MCP servers and skills in PiG. Bash and enabled integrations retain their normal host access; this agent is not a security sandbox.
 
-See the [project README](../../README.md#availability) for release availability and the [development guide](../../docs/development.md) for source execution.
+## Install
+
+```sh
+pig piglet pull 'github:Pi-in-Go/pig-freehand/freehand-enhanced@0.1.1'
+```
+
+Run the binary at the path printed by PiG. See the [project README](../../README.md#install) for platforms and updates, or the [development guide](../../docs/development.md) for source execution.
 
 For the minimal prompt and no ambient resources, see [freehand-minimal](../freehand-minimal/README.md).
