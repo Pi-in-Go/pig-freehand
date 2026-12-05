@@ -89,13 +89,12 @@ func TestFooterLedgerCountsNativeUsageAcrossSessionEntries(t *testing.T) {
 }
 
 func TestContextEstimatorIncludesImagesAndCommonSystemOverhead(t *testing.T) {
-	system := map[string]any{"role": "system", "content": "Shared system prompt"}
-	image := map[string]any{"role": "user", "content": []any{
-		map[string]any{"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="},
-	}}
-	withoutSystem := estimatedTokens([]any{image})
-	overhead := estimatedSystemTokens([]any{system, image})
-	if overhead != 5 || withoutSystem != 1200 || estimatedTokens([]any{system, image}) != withoutSystem+overhead {
-		t.Fatalf("unexpected token estimate for system and image: %d + %d", overhead, withoutSystem)
+	system := transcriptMessageFromJSON(t, `{"role":"system","content":"Shared system prompt"}`)
+	image := transcriptMessageFromJSON(t, `{"role":"user","content":[{"type":"image","mimeType":"image/png","data":"iVBORw0KGgo="}]}`)
+	runtime := &runtimeState{originalHistoryTokens: 42}
+	runtime.updateContextComparison([]transcriptMessage{system, image})
+	want := contextComparison{OriginalTokens: 47, ActiveTokens: 1205}
+	if got := runtime.meter.ContextComparison; got == nil || *got != want {
+		t.Fatalf("context comparison = %+v, want %+v", got, want)
 	}
 }

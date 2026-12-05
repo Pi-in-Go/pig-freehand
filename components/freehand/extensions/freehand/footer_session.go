@@ -5,8 +5,6 @@ package freehand
 import (
 	"bytes"
 	"encoding/json"
-
-	sdk "github.com/MichaelKinsy/PiG/extensions/sdk"
 )
 
 type footerUsage struct {
@@ -24,24 +22,23 @@ type footerTotals struct {
 	cacheHit *float64
 }
 
-// footerLedger reduces PiG's entire append-only session log, including
-// branches and host-generated usage. Only newly appended records are decoded.
 type footerLedger struct {
-	count int
-	last  json.RawMessage
-	total footerTotals
+	processedEntries int
+	lastEntry        json.RawMessage
+	total            footerTotals
 }
 
 func (l *footerLedger) update(entries []json.RawMessage) {
-	if l.count > len(entries) || (l.count > 0 && !bytes.Equal(l.last, entries[l.count-1])) {
+	if l.processedEntries > len(entries) ||
+		(l.processedEntries > 0 && !bytes.Equal(l.lastEntry, entries[l.processedEntries-1])) {
 		*l = footerLedger{}
 	}
-	for _, raw := range entries[l.count:] {
+	for _, raw := range entries[l.processedEntries:] {
 		var entry struct {
-			Type    string       `json:"type"`
+			Type    entryKind    `json:"type"`
 			Usage   *footerUsage `json:"usage"`
 			Message struct {
-				Role  string       `json:"role"`
+				Role  messageRole  `json:"role"`
 				Usage *footerUsage `json:"usage"`
 			} `json:"message"`
 		}
@@ -49,21 +46,21 @@ func (l *footerLedger) update(entries []json.RawMessage) {
 			continue
 		}
 		switch entry.Type {
-		case "usage", "branch_summary", "compaction":
+		case entryUsage, entryBranchSummary, entryCompaction:
 			l.add(entry.Usage)
-		case "message":
+		case entryMessage:
 			switch entry.Message.Role {
-			case "assistant":
+			case roleAssistant:
 				l.add(entry.Message.Usage)
 				l.total.cacheHit = promptCacheHit(entry.Message.Usage)
-			case "toolResult":
+			case roleToolResult:
 				l.add(entry.Message.Usage)
 			}
 		}
 	}
-	l.count = len(entries)
-	if l.count != 0 {
-		l.last = entries[l.count-1]
+	l.processedEntries = len(entries)
+	if l.processedEntries != 0 {
+		l.lastEntry = entries[l.processedEntries-1]
 	}
 }
 
@@ -100,40 +97,11 @@ type footerRoute struct {
 	model, thinking string
 }
 
-func readFooterModel(ctx sdk.Context) footerModel {
-	if ctx.Mode() != "tui" || !ctx.HasUI() {
-		return footerModel{}
-	}
-	model := footerModel{id: footerLabel(ctx.Model()), provider: footerLabel(ctx.ModelProvider())}
-	if model.id == "" {
-		return model
-	}
-	registry := ctx.ModelRegistry()
-	details, _ := registry.Find(model.provider, model.id)
-	model.reasoning, _ = details["reasoning"].(bool)
-	model.virtual = details["api"] == "pi-virtual"
-	if model.reasoning {
-		level, _ := ctx.GetThinkingLevel()
-		model.thinking = footerLabel(level)
-	}
-	// PiG 0.7.0 exposes the active registry's OAuth state. These are its
-	// built-in subscription OAuth providers. Kimi Coding also has API keys.
-	switch model.provider {
-	case "kimi-coding":
-		model.subscription = true
-	case "openai", "openai-codex", "anthropic", "github-copilot", "xai", "meta":
-		model.subscription, _ = registry.IsUsingOAuth(map[string]any{"provider": model.provider})
-	}
-	return model
-}
-
-func routeFromAssistant(message map[string]any) footerRoute {
-	if message["role"] != "assistant" || message["stopReason"] == "error" || message["stopReason"] == "aborted" {
+func routeFromAssistant(message messageMetadata) footerRoute {
+	if message.Role != roleAssistant || message.StopReason.failed() {
 		return footerRoute{}
 	}
-	model, _ := message["model"].(string)
-	level, _ := message["thinkingLevel"].(string)
-	return footerRoute{model: footerLabel(model), thinking: footerLabel(level)}
+	return footerRoute{model: footerLabel(message.Model), thinking: footerLabel(message.ThinkingLevel)}
 }
 
 func (m footerModel) label(route footerRoute) string {

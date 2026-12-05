@@ -3,299 +3,16 @@
 package freehand_test
 
 import (
-	"encoding/binary"
 	"encoding/json"
-	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	sdk "github.com/MichaelKinsy/PiG/extensions/sdk"
 	freehand "github.com/Pi-in-Go/pig-freehand/components/freehand/extensions/freehand"
 )
-
-// ── Wire-level fake PiG host (following Pi-in-Go/pig-rex test pattern) ───────
-
-type wireEnvelope struct {
-	Type     string        `json:"type"`
-	ID       string        `json:"id,omitempty"`
-	Register *wireRegister `json:"register,omitempty"`
-	Response *wireResponse `json:"response,omitempty"`
-	Call     *wireCall     `json:"call,omitempty"`
-}
-
-type wireRegister struct {
-	Name     string `json:"name"`
-	Handlers []struct {
-		Event     string `json:"event"`
-		HandlerID int    `json:"handler_id"`
-	} `json:"handlers"`
-	Tools    []json.RawMessage `json:"tools"`
-	Commands []json.RawMessage `json:"commands"`
-}
-
-type wireResponse struct {
-	Result map[string]any `json:"result,omitempty"`
-	Error  *struct {
-		Message string `json:"message"`
-	} `json:"error,omitempty"`
-}
-
-type wireCall struct {
-	Method string          `json:"method"`
-	Args   json.RawMessage `json:"args"`
-}
-
-type fakeHost struct {
-	t        *testing.T
-	nc       net.Conn
-	cwd      string
-	register wireRegister
-	runDone  chan error
-
-	writeMu  sync.Mutex
-	mu       sync.Mutex
-	pending  map[string]chan *wireResponse
-	nextID   int
-	handlers map[string]int
-
-	activeTools []string
-	statuses    map[string]string
-	notices     []string
-}
-
-func startHost(t *testing.T, ext *sdk.Extension, cwd string) *fakeHost {
-	t.Helper()
-	hostSide, extSide := net.Pipe()
-	h := &fakeHost{
-		t:        t,
-		nc:       hostSide,
-		cwd:      cwd,
-		runDone:  make(chan error, 1),
-		pending:  map[string]chan *wireResponse{},
-		handlers: map[string]int{},
-		statuses: map[string]string{},
-	}
-	go func() { h.runDone <- ext.RunWithConn(extSide) }()
-
-	reg := h.readFrame()
-	if reg.Type != "register" || reg.Register == nil {
-		t.Fatalf("expected register frame, got %+v", reg)
-	}
-	h.register = *reg.Register
-	for _, handler := range h.register.Handlers {
-		h.handlers[handler.Event] = handler.HandlerID
-	}
-	h.write(map[string]any{
-		"type": "ready",
-		"ready": map[string]any{
-			"cwd":   cwd,
-			"mode":  "interactive",
-			"width": 100,
-			"state": map[string]any{
-				"model": map[string]any{
-					"id":       "claude-opus-5-5",
-					"provider": "anthropic",
-				},
-			},
-		},
-	})
-	go h.serve()
-	t.Cleanup(h.stop)
-	return h
-}
-
-func (h *fakeHost) readFrame() wireEnvelope {
-	var hdr [4]byte
-	if _, err := io.ReadFull(h.nc, hdr[:]); err != nil {
-		h.t.Fatalf("read header: %v", err)
-	}
-	buf := make([]byte, binary.BigEndian.Uint32(hdr[:]))
-	if _, err := io.ReadFull(h.nc, buf); err != nil {
-		h.t.Fatalf("read frame: %v", err)
-	}
-	var env wireEnvelope
-	if err := json.Unmarshal(buf, &env); err != nil {
-		h.t.Fatalf("unmarshal frame %s: %v", buf, err)
-	}
-	return env
-}
-
-func (h *fakeHost) write(v any) {
-	data, err := json.Marshal(v)
-	if err != nil {
-		h.t.Errorf("marshal: %v", err)
-		return
-	}
-	var hdr [4]byte
-	binary.BigEndian.PutUint32(hdr[:], uint32(len(data)))
-	h.writeMu.Lock()
-	defer h.writeMu.Unlock()
-	_, _ = h.nc.Write(hdr[:])
-	_, _ = h.nc.Write(data)
-}
-
-func (h *fakeHost) serve() {
-	for {
-		var hdr [4]byte
-		if _, err := io.ReadFull(h.nc, hdr[:]); err != nil {
-			return
-		}
-		buf := make([]byte, binary.BigEndian.Uint32(hdr[:]))
-		if _, err := io.ReadFull(h.nc, buf); err != nil {
-			return
-		}
-		var env wireEnvelope
-		if err := json.Unmarshal(buf, &env); err != nil {
-			return
-		}
-		switch env.Type {
-		case "response":
-			h.mu.Lock()
-			ch := h.pending[env.ID]
-			delete(h.pending, env.ID)
-			h.mu.Unlock()
-			if ch != nil {
-				ch <- env.Response
-			}
-		case "call":
-			h.handleHostCall(env.ID, env.Call)
-		}
-	}
-}
-
-func (h *fakeHost) handleHostCall(id string, call *wireCall) {
-	if call == nil {
-		return
-	}
-	var args map[string]any
-	_ = json.Unmarshal(call.Args, &args)
-
-	var result any = map[string]any{}
-	switch call.Method {
-	case "sessionRead":
-		if args["method"] == "getBranch" {
-			result = []any{}
-		}
-	case "setActiveTools":
-		if rawTools, ok := args["tools"].([]any); ok {
-			tools := make([]string, 0, len(rawTools))
-			for _, item := range rawTools {
-				if s, ok := item.(string); ok {
-					tools = append(tools, s)
-				}
-			}
-			h.mu.Lock()
-			h.activeTools = tools
-			h.mu.Unlock()
-		}
-	case "setStatus", "ui.setStatus":
-		key, _ := args["key"].(string)
-		text, _ := args["text"].(string)
-		h.mu.Lock()
-		h.statuses[key] = text
-		h.mu.Unlock()
-	case "clearStatus", "ui.clearStatus":
-		key, _ := args["key"].(string)
-		h.mu.Lock()
-		delete(h.statuses, key)
-		h.mu.Unlock()
-	case "notify", "ui.notify":
-		msg, _ := args["message"].(string)
-		h.mu.Lock()
-		h.notices = append(h.notices, msg)
-		h.mu.Unlock()
-	case "getContextUsage":
-		result = map[string]any{
-			"tokens":        1200,
-			"contextWindow": 200000,
-			"percent":       0.6,
-		}
-	}
-	if id != "" {
-		h.write(map[string]any{
-			"type":        "call_result",
-			"id":          id,
-			"call_result": map[string]any{"result": result},
-		})
-	}
-}
-
-func (h *fakeHost) request(req map[string]any) *wireResponse {
-	h.mu.Lock()
-	h.nextID++
-	id := "req-" + time.Now().Format("150405.000000") + "-" + string(rune('a'+(h.nextID%26)))
-	ch := make(chan *wireResponse, 1)
-	h.pending[id] = ch
-	h.mu.Unlock()
-
-	h.write(map[string]any{
-		"type":    "request",
-		"id":      id,
-		"request": req,
-	})
-	select {
-	case resp := <-ch:
-		return resp
-	case <-time.After(10 * time.Second):
-		h.t.Fatalf("timed out waiting for response to %v", req)
-		return nil
-	}
-}
-
-func (h *fakeHost) emit(event string, args map[string]any) *wireResponse {
-	hid, ok := h.handlers[event]
-	if !ok {
-		h.t.Fatalf("no handler registered for event %q", event)
-	}
-	return h.request(map[string]any{
-		"method":     "event",
-		"event":      event,
-		"handler_id": hid,
-		"args":       args,
-	})
-}
-
-func (h *fakeHost) execTool(name string, params map[string]any) *wireResponse {
-	return h.request(map[string]any{
-		"method": "tool_call",
-		"tool":   name,
-		"args":   params,
-	})
-}
-
-func (h *fakeHost) execCommand(name, args string) *wireResponse {
-	return h.request(map[string]any{
-		"method": "command",
-		"tool":   name,
-		"args":   args,
-	})
-}
-
-func (h *fakeHost) stop() {
-	_ = h.emit(sdk.EventSessionShutdown, map[string]any{})
-	h.write(map[string]any{"type": "shutdown"})
-	_ = h.nc.Close()
-	select {
-	case <-h.runDone:
-	case <-time.After(2 * time.Second):
-	}
-}
-
-// ── Tests ────────────────────────────────────────────────────────────────────
-
-func scratchTranscript(t *testing.T, root string) string {
-	t.Helper()
-	files, err := filepath.Glob(filepath.Join(root, "session-*", "transcript.json"))
-	if err != nil || len(files) != 1 {
-		t.Fatalf("expected exactly one scratch transcript, found %v (%v)", files, err)
-	}
-	return files[0]
-}
 
 func TestRegistrationSingleBashToolAndHandlers(t *testing.T) {
 	cwd := t.TempDir()
@@ -319,7 +36,6 @@ func TestRegistrationSingleBashToolAndHandlers(t *testing.T) {
 		t.Fatalf("expected single tool named bash, got %q", tool.Name)
 	}
 
-	// Emit session_start and verify active tools restricted to ["bash"].
 	resp := h.emit(sdk.EventSessionStart, map[string]any{})
 	if resp.Error != nil {
 		t.Fatalf("session_start error: %+v", resp.Error)
@@ -340,7 +56,6 @@ func TestSystemPromptVerbatimAndCompactionCancelled(t *testing.T) {
 
 	_ = h.emit(sdk.EventSessionStart, map[string]any{})
 
-	// Verify auto-compaction is cancelled (A3).
 	compactResp := h.emit(sdk.EventSessionBeforeCompact, map[string]any{})
 	if compactResp.Error != nil {
 		t.Fatalf("session_before_compact error: %+v", compactResp.Error)
@@ -349,7 +64,6 @@ func TestSystemPromptVerbatimAndCompactionCancelled(t *testing.T) {
 		t.Fatalf("expected session_before_compact to return cancel=true, got %+v", compactResp.Result)
 	}
 
-	// Verify system prompt matches verbatim Appendix B prompt (A1).
 	basResp := h.emit(sdk.EventBeforeAgentStart, map[string]any{
 		"prompt":       "solve task",
 		"systemPrompt": "old default prompt",
@@ -362,7 +76,6 @@ func TestSystemPromptVerbatimAndCompactionCancelled(t *testing.T) {
 		t.Fatalf("before_agent_start error: %+v", basResp.Error)
 	}
 
-	// PiG SDK wraps before_agent_start replies in _pigPromptOptions + _pigPromptResult.
 	promptOpts, _ := basResp.Result["_pigPromptOptions"].(map[string]any)
 	promptResult, _ := basResp.Result["_pigPromptResult"].(map[string]any)
 	customPrompt, _ := promptOpts["customPrompt"].(string)
@@ -408,7 +121,6 @@ func TestBashToolExecutionTimeoutAndStatusFooter(t *testing.T) {
 	})
 	now = t0.Add(90 * time.Second)
 
-	// 1. Normal bash command.
 	resp := h.execTool("bash", map[string]any{
 		"command": "echo 'hello freehand'",
 	})
@@ -423,7 +135,6 @@ func TestBashToolExecutionTimeoutAndStatusFooter(t *testing.T) {
 		t.Fatalf("expected exit code 0 in result, got: %q", content)
 	}
 
-	// 2. Model-controlled short timeout (1 second) kills sleeping command.
 	toResp := h.execTool("bash", map[string]any{
 		"command":   "sleep 10",
 		"timeout_s": 1,
@@ -469,7 +180,6 @@ func TestTranscriptSelfManagementAdoptAndRollback(t *testing.T) {
 	_ = h.emit(sdk.EventSessionStart, map[string]any{})
 	_ = h.emit(sdk.EventTurnStart, map[string]any{})
 
-	// Turn 1: initial context writes transcript.json.
 	msgs1 := []any{
 		map[string]any{"role": "user", "content": "initial task"},
 		map[string]any{"role": "assistant", "content": "verbose log output 1"},
@@ -484,7 +194,6 @@ func TestTranscriptSelfManagementAdoptAndRollback(t *testing.T) {
 		t.Fatalf("expected transcript.json to exist: %v", err)
 	}
 
-	// Model edits transcript.json via bash (prunes old turn + inserts image block).
 	edited := map[string]any{
 		"items": []any{
 			map[string]any{"role": "user", "content": "initial task (pruned)"},
@@ -501,7 +210,6 @@ func TestTranscriptSelfManagementAdoptAndRollback(t *testing.T) {
 		t.Fatalf("write edited transcript: %v", err)
 	}
 
-	// Next context call has 1 new tail message appended since last write.
 	msgs2 := append(append([]any(nil), msgs1...), map[string]any{"role": "toolResult", "content": "latest tool output"})
 	ctxResp2 := h.emit(sdk.EventContext, map[string]any{"messages": msgs2})
 	if ctxResp2.Error != nil {
@@ -515,7 +223,6 @@ func TestTranscriptSelfManagementAdoptAndRollback(t *testing.T) {
 		t.Fatalf("expected 2 edited messages, 1 preserved message, and 1 edit note, got %+v", adopted)
 	}
 
-	// Now corrupt transcript.json and verify automatic rollback + [harness] feedback note.
 	if err := os.WriteFile(transcriptPath, []byte("{not valid json"), 0o644); err != nil {
 		t.Fatalf("write corrupt transcript: %v", err)
 	}
@@ -523,7 +230,6 @@ func TestTranscriptSelfManagementAdoptAndRollback(t *testing.T) {
 	if ctxResp3.Error != nil {
 		t.Fatalf("context event 3 error: %+v", ctxResp3.Error)
 	}
-	// Verify file on disk was automatically reverted to valid JSON.
 	revertedRaw, err := os.ReadFile(transcriptPath)
 	if err != nil {
 		t.Fatalf("read reverted transcript: %v", err)
@@ -537,6 +243,64 @@ func TestTranscriptSelfManagementAdoptAndRollback(t *testing.T) {
 	if !strings.Contains(string(messages), "transcript.json could not be loaded") ||
 		!strings.Contains(string(messages), "initial task (pruned)") {
 		t.Fatalf("expected restored context and rollback warning in next model request, got: %s", messages)
+	}
+}
+
+func TestMalformedPiGEventsLeaveTranscriptIntact(t *testing.T) {
+	cwd := t.TempDir()
+	sessionDir := filepath.Join(cwd, "fh-session")
+	h := startHost(t, freehand.NewForTest(time.Now, sessionDir), cwd)
+	if response := h.emit(sdk.EventSessionStart, nil); response.Error != nil {
+		t.Fatalf("session_start failed: %+v", response.Error)
+	}
+	history := []any{map[string]any{"role": "user", "content": "keep this"}}
+	if response := h.emit(sdk.EventContext, map[string]any{"messages": history}); response.Error != nil {
+		t.Fatalf("initial context failed: %+v", response.Error)
+	}
+	for _, event := range []struct {
+		name    string
+		payload map[string]any
+	}{
+		{sdk.EventContext, map[string]any{"messages": "not an array"}},
+		{sdk.EventContext, map[string]any{"messages": []any{map[string]any{"role": 42}}}},
+		{sdk.EventAfterProviderResponse, map[string]any{"status": "400"}},
+		{sdk.EventMessageEnd, map[string]any{"message": map[string]any{
+			"role": "assistant", "usage": map[string]any{"input": 1.5},
+		}}},
+		{sdk.EventTurnEnd, map[string]any{
+			"context": map[string]any{"contextMessages": []any{}},
+			"message": map[string]any{"role": "assistant", "stopReason": true},
+		}},
+	} {
+		if response := h.emit(event.name, event.payload); response.Error == nil {
+			t.Fatalf("%s accepted malformed payload %v", event.name, event.payload)
+		}
+	}
+	raw, err := os.ReadFile(scratchTranscript(t, sessionDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "keep this") {
+		t.Fatalf("malformed event replaced the transcript: %s", raw)
+	}
+}
+
+func TestBashRejectsMalformedArgumentsBeforeRunning(t *testing.T) {
+	cwd := t.TempDir()
+	sessionDir := filepath.Join(cwd, "fh-session")
+	h := startHost(t, freehand.NewForTest(time.Now, sessionDir), cwd)
+	if response := h.emit(sdk.EventSessionStart, nil); response.Error != nil {
+		t.Fatalf("session_start failed: %+v", response.Error)
+	}
+	response := h.execTool("bash", map[string]any{
+		"command": "touch should-not-exist", "timeout_s": []int{1},
+	})
+	if response.Error != nil || response.Result["is_error"] != true ||
+		!strings.Contains(extractToolText(response.Result), "invalid arguments") {
+		t.Fatalf("expected a model-visible tool error, got %+v", response)
+	}
+	if _, err := os.Stat(filepath.Join(cwd, "should-not-exist")); !os.IsNotExist(err) {
+		t.Fatalf("invalid tool call reached the shell: %v", err)
 	}
 }
 
@@ -559,24 +323,6 @@ func TestFreehandSlashCommand(t *testing.T) {
 	}
 }
 
-func extractToolText(res map[string]any) string {
-	if s, ok := res["content"].(string); ok {
-		return s
-	}
-	if blocks, ok := res["content"].([]any); ok {
-		var parts []string
-		for _, b := range blocks {
-			if m, ok := b.(map[string]any); ok {
-				if text, ok := m["text"].(string); ok {
-					parts = append(parts, text)
-				}
-			}
-		}
-		return strings.Join(parts, "\n")
-	}
-	return ""
-}
-
 func TestTranscriptPrunePersistsAcrossSubsequentTurns(t *testing.T) {
 	cwd := t.TempDir()
 	sessionDir := filepath.Join(cwd, "fh-session")
@@ -586,7 +332,6 @@ func TestTranscriptPrunePersistsAcrossSubsequentTurns(t *testing.T) {
 	_ = h.emit(sdk.EventSessionStart, map[string]any{})
 	_ = h.emit(sdk.EventTurnStart, map[string]any{})
 
-	// Turn 1: host has 3 messages.
 	hostMsgs1 := []any{
 		map[string]any{"role": "user", "content": "task"},
 		map[string]any{"role": "assistant", "content": "old step 1"},
@@ -594,14 +339,12 @@ func TestTranscriptPrunePersistsAcrossSubsequentTurns(t *testing.T) {
 	}
 	_ = h.emit(sdk.EventContext, map[string]any{"messages": hostMsgs1})
 
-	// Model prunes transcript.json down to just the user message.
 	transcriptPath := scratchTranscript(t, sessionDir)
 	pruned, _ := json.MarshalIndent(map[string]any{"items": []any{hostMsgs1[0]}}, "", " ")
 	if err := os.WriteFile(transcriptPath, pruned, 0o644); err != nil {
 		t.Fatalf("write pruned transcript: %v", err)
 	}
 
-	// Keep the edited message, two new host messages, and the edit note.
 	hostMsgs2 := append(append([]any(nil), hostMsgs1...),
 		map[string]any{"role": "assistant", "content": "step 2"},
 		map[string]any{"role": "toolResult", "content": "ok 2"},
@@ -612,7 +355,6 @@ func TestTranscriptPrunePersistsAcrossSubsequentTurns(t *testing.T) {
 		t.Fatalf("turn 2: expected 4 messages, got %d", len(msgs2))
 	}
 
-	// Append the two new host messages to the edited context.
 	hostMsgs3 := append(append([]any(nil), hostMsgs2...),
 		map[string]any{"role": "assistant", "content": "step 3"},
 		map[string]any{"role": "toolResult", "content": "ok 3"},

@@ -30,7 +30,7 @@ pig package validate "$REPO_ROOT/components/freehand"
 echo "=== 2. Validate Piglet ==="
 pig piglet validate "$REPO_ROOT/piglet.yaml"
 
-echo "=== 3. Run Go tests against the installed PiG SDK ==="
+echo "=== 3. Run unit and SDK wire tests ==="
 SDK_DIR="$(pig reload --sdk-path)"
 cp "$EXT_DIR/go.mod" "$TEST_DIR/freehand.mod"
 
@@ -38,8 +38,12 @@ cp "$EXT_DIR/go.mod" "$TEST_DIR/freehand.mod"
   cd "$EXT_DIR"
   go mod edit -modfile="$TEST_DIR/freehand.mod" \
     -replace="github.com/MichaelKinsy/PiG/extensions/sdk=$SDK_DIR"
-  GOWORK=off PIG_FREEHAND_TEST_PIGLET="$REPO_ROOT/piglet.yaml" \
-    go test -modfile="$TEST_DIR/freehand.mod" -race -tags=e2e -count=1 -v ./...
+  export GOWORK=off
+  go test -modfile="$TEST_DIR/freehand.mod" -race -count=1 -v .
+
+  echo "=== 4. Run end-to-end tests with the system PiG ==="
+  PIG_FREEHAND_TEST_PIGLET="$REPO_ROOT/piglet.yaml" \
+    go test -modfile="$TEST_DIR/freehand.mod" -race -tags=e2e -count=1 -v ./e2e
 )
 
 echo "PASS: All pig-freehand end-to-end checks succeeded."

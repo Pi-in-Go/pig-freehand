@@ -3,34 +3,36 @@
 package freehand
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 )
 
 type transcriptEnvelope struct {
-	Items []any `json:"items"`
+	Items []transcriptMessage `json:"items"`
 }
 
 type transcriptState struct {
-	items    []any
-	hostLen  int
-	hostSHA  string
-	adopted  bool
-	pending  bool
-	lastGood []any
+	items          []transcriptMessage
+	hostLen        int
+	hostSHA        string
+	overridesStock bool
+	pendingEdit    bool
+	rollbackItems  []transcriptMessage
 }
 
 type transcriptManager struct {
-	path  string
-	sha   string
-	state transcriptState
+	path    string
+	fileSHA string
+	state   transcriptState
 }
 
 func sha256Hex(data []byte) string {
@@ -55,7 +57,7 @@ func writeFileAtomic(path string, data []byte) error {
 	return os.Rename(file.Name(), path)
 }
 
-func hostDigest(messages []any) string {
+func hostDigest(messages []transcriptMessage) string {
 	if len(messages) == 0 {
 		return ""
 	}
@@ -63,14 +65,31 @@ func hostDigest(messages []any) string {
 	return sha256Hex(raw)
 }
 
-func matchesHost(host []any, length int, digest string) bool {
+func matchesHost(host []transcriptMessage, length int, digest string) bool {
 	return length >= 0 && len(host) >= length && hostDigest(host[:length]) == digest
+}
+
+func newTranscriptState(host []transcriptMessage) transcriptState {
+	return transcriptState{items: host, hostLen: len(host), hostSHA: hostDigest(host)}
+}
+
+func (s *transcriptState) appendHostMessages(host []transcriptMessage) {
+	if len(host) == s.hostLen {
+		return
+	}
+	newMessages := host[s.hostLen:]
+	s.items = slices.Concat(s.items, newMessages)
+	if s.pendingEdit {
+		s.rollbackItems = slices.Concat(s.rollbackItems, newMessages)
+	}
+	s.hostLen = len(host)
+	s.hostSHA = hostDigest(host)
 }
 
 func (m *transcriptManager) save(next transcriptState) error {
 	items := next.items
 	if items == nil {
-		items = []any{}
+		items = []transcriptMessage{}
 	}
 	raw, err := json.MarshalIndent(transcriptEnvelope{Items: items}, "", " ")
 	if err != nil {
@@ -80,149 +99,145 @@ func (m *transcriptManager) save(next transcriptState) error {
 	if err := writeFileAtomic(m.path, raw); err != nil {
 		return err
 	}
-	m.sha = sha256Hex(raw)
+	m.fileSHA = sha256Hex(raw)
 	m.state = next
 	return nil
 }
 
-// sync adopts edits to the scratch transcript and appends new PiG messages
-// that were not present when the file was last generated.
-func (m *transcriptManager) sync(host []any, previousTokens int) (bool, int, error) {
-	next := m.state
+func (m *transcriptManager) sync(next transcriptState, host []transcriptMessage, previousTokens int) (edited bool, editedTokens int, err error) {
 	if !matchesHost(host, next.hostLen, next.hostSHA) {
-		next = transcriptState{items: host, hostLen: len(host), hostSHA: hostDigest(host)}
-		return false, 0, m.save(next)
+		return false, 0, m.save(newTranscriptState(host))
 	}
 
-	edited, note, estimated := false, "", 0
+	var note string
 	raw, err := os.ReadFile(m.path)
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, 0, err
 	}
-	if err == nil && sha256Hex(raw) != m.sha {
+	if err == nil && sha256Hex(raw) != m.fileSHA {
 		items, parseErr := parseTranscriptJSON(raw)
 		if parseErr != nil {
 			note = fmt.Sprintf("[harness] transcript.json could not be loaded (%v). The previous transcript was restored.", parseErr)
 		} else {
-			if !next.pending {
-				next.lastGood = next.items
+			if !next.pendingEdit {
+				next.rollbackItems = next.items
 			}
-			estimated, _, _ = estimateEditedTokens(previousTokens, next.items, items)
+			editedTokens = estimateEditedTokens(previousTokens, next.items, items)
 			next.items = items
-			next.adopted = true
-			next.pending = true
+			next.overridesStock = true
+			next.pendingEdit = true
 			edited = true
 			note = "[harness] Loaded the edited transcript."
 		}
 	}
-	next.items = slices.Concat(next.items, host[next.hostLen:])
-	next.hostLen = len(host)
-	next.hostSHA = hostDigest(host)
+	next.appendHostMessages(host)
 	if note != "" {
-		next.appendNote(note)
+		next.appendNote(note, time.Now())
 	}
 	if err := m.save(next); err != nil {
 		return false, 0, err
 	}
-	return edited, estimated, nil
+	return edited, editedTokens, nil
 }
 
-func (s *transcriptState) appendNote(note string) {
-	s.items = slices.Concat(s.items, []any{map[string]any{
-		"role": "custom", "customType": "pig-freehand/note", "content": note,
-		"display": false, "timestamp": time.Now().UnixMilli(),
-	}})
-	s.adopted = true
+func (s *transcriptState) appendNote(note string, now time.Time) {
+	raw, _ := json.Marshal(struct {
+		Role       messageRole `json:"role"`
+		CustomType string      `json:"customType"`
+		Content    string      `json:"content"`
+		Display    bool        `json:"display"`
+		Timestamp  int64       `json:"timestamp"`
+	}{Role: roleCustom, CustomType: noteEntryType, Content: note, Timestamp: now.UnixMilli()})
+	s.items = slices.Concat(s.items, []transcriptMessage{{raw: raw, meta: messageMetadata{Role: roleCustom}}})
+	s.overridesStock = true
 }
 
-// parseTranscriptJSON accepts either {"items": [ {...}, ... ]} or a bare JSON array [ {...}, ... ].
-// Every item must be a JSON object.
-func parseTranscriptJSON(raw []byte) ([]any, error) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" {
-		return nil, fmt.Errorf("file is empty")
+func parseTranscriptJSON(raw []byte) ([]transcriptMessage, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return nil, errors.New("file is empty")
 	}
 
-	var decoded any
-	if err := json.Unmarshal(raw, &decoded); err != nil {
+	var transcript transcriptEnvelope
+	var err error
+	switch raw[0] {
+	case '{':
+		err = json.Unmarshal(raw, &transcript)
+	case '[':
+		err = json.Unmarshal(raw, &transcript.Items)
+	default:
+		return nil, errors.New(`expected {"items": [ {...}, ... ]} or a JSON array`)
+	}
+
+	if err != nil {
 		return nil, err
 	}
+	if transcript.Items == nil {
+		return nil, errors.New(`"items" must be a JSON array`)
+	}
+	return transcript.Items, nil
+}
 
-	var items []any
-	switch v := decoded.(type) {
-	case map[string]any:
-		rawItems, ok := v["items"]
-		if !ok {
-			return nil, fmt.Errorf(`expected {"items": [ {...}, ... ]}`)
+const estimatedTokensPerImage = 1500
+
+func transcriptSize(items []transcriptMessage) (jsonBytes, imageCount int) {
+	jsonBytes = 2 + max(0, len(items)-1)
+	for _, item := range items {
+		size, images := jsonSizeWithoutImages(item.raw)
+		jsonBytes += size
+		imageCount += images
+	}
+	return jsonBytes, imageCount
+}
+
+func jsonSizeWithoutImages(raw json.RawMessage) (size, images int) {
+	switch raw[0] {
+	case '{':
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(raw, &fields) != nil {
+			return len(raw), 0
 		}
-		arr, ok := rawItems.([]any)
-		if !ok {
-			return nil, fmt.Errorf(`"items" must be a JSON array`)
+		var kind string
+		if json.Unmarshal(fields["type"], &kind) == nil {
+			switch kind {
+			case "input_image", "image", "image_url":
+				return len(`{"type":""}`) + len(kind), 1
+			}
 		}
-		items = arr
-	case []any:
-		items = v
+		size = 2 + max(0, len(fields)-1)
+		for key, value := range fields {
+			name, _ := json.Marshal(key)
+			childSize, childImages := jsonSizeWithoutImages(value)
+			size += len(name) + 1 + childSize
+			images += childImages
+		}
+	case '[':
+		var values []json.RawMessage
+		if json.Unmarshal(raw, &values) != nil {
+			return len(raw), 0
+		}
+		size = 2 + max(0, len(values)-1)
+		for _, value := range values {
+			childSize, childImages := jsonSizeWithoutImages(value)
+			size += childSize
+			images += childImages
+		}
 	default:
-		return nil, fmt.Errorf(`expected {"items": [ {...}, ... ]} or a JSON array`)
+		return len(raw), 0
 	}
-
-	for i, item := range items {
-		if _, ok := item.(map[string]any); !ok {
-			return nil, fmt.Errorf("item %d must be a JSON object", i)
-		}
-	}
-	return items, nil
+	return size, images
 }
 
-const imageTokensEst = 1500
-
-// textSizeAndImages computes (JSON character count excluding base64 image data, image count),
-// matching microsoft/FreeHand's text_size() heuristic so image payloads do not skew token estimates.
-func textSizeAndImages(items []any) (int, int) {
-	images := 0
-	var strip func(any) any
-	strip = func(v any) any {
-		switch x := v.(type) {
-		case map[string]any:
-			if t, ok := x["type"].(string); ok {
-				if t == "input_image" || t == "image" || t == "image_url" {
-					images++
-					return map[string]any{"type": t}
-				}
-			}
-			out := make(map[string]any, len(x))
-			for k, val := range x {
-				out[k] = strip(val)
-			}
-			return out
-		case []any:
-			out := make([]any, len(x))
-			for i, val := range x {
-				out[i] = strip(val)
-			}
-			return out
-		default:
-			return v
-		}
+func estimateEditedTokens(previousTokens int, before, after []transcriptMessage) int {
+	if previousTokens <= 0 {
+		return 0
 	}
-	stripped := strip(items)
-	raw, err := json.Marshal(stripped)
-	if err != nil {
-		return 0, images
+	beforeBytes, beforeImages := transcriptSize(before)
+	if beforeBytes == 0 {
+		return 0
 	}
-	return len(raw), images
-}
-
-func estimateEditedTokens(prevTokens int, before, after []any) (int, int, int) {
-	bChars, bImgs := textSizeAndImages(before)
-	aChars, aImgs := textSizeAndImages(after)
-	if prevTokens <= 0 || bChars <= 0 {
-		return 0, bImgs, aImgs
-	}
-	textTok := prevTokens - bImgs*imageTokensEst
-	if textTok < 0 {
-		textTok = 0
-	}
-	est := int(float64(textTok)*float64(aChars)/float64(bChars)) + aImgs*imageTokensEst
-	return est, bImgs, aImgs
+	afterBytes, afterImages := transcriptSize(after)
+	previousTextTokens := max(0, previousTokens-beforeImages*estimatedTokensPerImage)
+	textTokens := int(float64(previousTextTokens) * float64(afterBytes) / float64(beforeBytes))
+	return textTokens + afterImages*estimatedTokensPerImage
 }

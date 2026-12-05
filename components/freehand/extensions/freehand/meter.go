@@ -3,14 +3,13 @@
 package freehand
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// meterState tracks resource metrics saved in the stock PiG session.
 type meterState struct {
 	Turn              int                `json:"turn"`
 	LastContextTokens int                `json:"last_context_tokens"`
@@ -27,24 +26,19 @@ type meterState struct {
 }
 
 func newMeterState(now time.Time) meterState {
-	return meterState{
-		StartedAt: now,
-		CostKnown: false,
+	return meterState{StartedAt: now}
+}
+
+func perMillion(input, cacheRead, cacheWrite, output float64) pricingPerToken {
+	return pricingPerToken{
+		Input:       input / 1e6,
+		CachedInput: cacheRead / 1e6,
+		CacheWrite:  cacheWrite / 1e6,
+		Output:      output / 1e6,
 	}
 }
 
-func perMillion(in, cached, write, out float64) PricingPerToken {
-	return PricingPerToken{
-		Input:       in / 1e6,
-		CachedInput: cached / 1e6,
-		CacheWrite:  write / 1e6,
-		Output:      out / 1e6,
-	}
-}
-
-// builtinPricing mirrors the list prices in microsoft/FreeHand (runtime/agent.py)
-// for cost reporting when the host does not report a pre-calculated cost.
-var builtinPricing = map[string]PricingPerToken{
+var builtinPricing = map[string]pricingPerToken{
 	"gpt-6.2-astra":       perMillion(8, 0.40, 10, 40),
 	"gpt-6.2-sol":         perMillion(2, 0.10, 2.50, 10),
 	"gpt-6.1-sol":         perMillion(2, 0.10, 2.50, 10),
@@ -70,21 +64,25 @@ var builtinPricing = map[string]PricingPerToken{
 	"deepseek-chat":       perMillion(0.28, 0.028, 0.28, 0.42),
 }
 
-// lookupPricing returns per-token pricing from config override or built-in table.
-func lookupPricing(model string, override *PricingPerToken) (PricingPerToken, bool) {
+func lookupPricing(model string, override *pricingPerToken) (pricingPerToken, bool) {
 	if override != nil {
 		return *override, true
 	}
 	base := normalizeModelSlug(model)
-	if p, ok := builtinPricing[base]; ok {
-		return p, true
+	if pricing, ok := builtinPricing[base]; ok {
+		return pricing, true
 	}
-	for k, p := range builtinPricing {
-		if strings.HasSuffix(base, "-"+k) || strings.HasPrefix(base, k+"-") {
-			return p, true
+	match := ""
+	for slug := range builtinPricing {
+		if !strings.HasPrefix(base, slug+"-") && !strings.HasSuffix(base, "-"+slug) {
+			continue
+		}
+		if len(slug) > len(match) || (len(slug) == len(match) && slug < match) {
+			match = slug
 		}
 	}
-	return PricingPerToken{}, false
+	pricing, ok := builtinPricing[match]
+	return pricing, ok
 }
 
 func normalizeModelSlug(model string) string {
@@ -101,66 +99,45 @@ func normalizeModelSlug(model string) string {
 	return strings.ToLower(s)
 }
 
-// RecordMessageUsage extracts token and cost metrics from a PiG message_end payload.
-func (m *meterState) RecordMessageUsage(msg map[string]any, model string, pricingOverride *PricingPerToken) {
-	if msg == nil {
+type messageUsage struct {
+	input, output, cacheRead, cacheWrite, totalTokens int64
+	reportedCostUSD                                   *float64
+}
+
+func (m *meterState) recordMessageUsage(usage messageUsage, model string, pricingOverride *pricingPerToken) {
+	promptTokens := usage.input + usage.cacheRead + usage.cacheWrite
+	contextTokens := promptTokens
+	if contextTokens == 0 && usage.totalTokens > usage.output {
+		contextTokens = usage.totalTokens - usage.output
+	}
+	if contextTokens > 0 {
+		m.LastContextTokens = int(contextTokens)
+	}
+
+	m.InputTokens += promptTokens
+	m.CachedTokens += usage.cacheRead
+	m.CacheWriteTokens += usage.cacheWrite
+	m.OutputTokens += usage.output
+
+	if cost := usage.reportedCostUSD; pricingOverride == nil && cost != nil && *cost >= 0 {
+		m.CostUSD += *cost
+		m.CostKnown = true
 		return
 	}
-	role, _ := msg["role"].(string)
-	if role != "assistant" {
-		return
-	}
-	usage, ok := msg["usage"].(map[string]any)
-	if !ok || usage == nil {
-		return
-	}
-
-	inTok := int64FromMap(usage, "input", "inputTokens", "prompt_tokens")
-	cacheRead := int64FromMap(usage, "cacheRead", "cache_read_input_tokens", "cached_tokens")
-	cacheWrite := int64FromMap(usage, "cacheWrite", "cache_creation_input_tokens")
-	outTok := int64FromMap(usage, "output", "outputTokens", "completion_tokens")
-	totalTok := int64FromMap(usage, "totalTokens", "total_tokens")
-
-	// Context tokens for this turn: input + cacheRead + cacheWrite (or total - output).
-	ctxTok := inTok + cacheRead + cacheWrite
-	if ctxTok == 0 && totalTok > outTok {
-		ctxTok = totalTok - outTok
-	}
-	if ctxTok > 0 {
-		m.LastContextTokens = int(ctxTok)
-	}
-
-	m.InputTokens += inTok + cacheRead + cacheWrite
-	m.CachedTokens += cacheRead
-	m.CacheWriteTokens += cacheWrite
-	m.OutputTokens += outTok
-
-	// A session's explicit rate takes priority. Otherwise use PiG's reported
-	// cost when available and fall back to the built-in prices.
-	if costObj, ok := usage["cost"].(map[string]any); pricingOverride == nil && ok {
-		if total, ok := floatFromAny(costObj["total"]); ok && total >= 0 {
-			m.CostUSD += total
-			m.CostKnown = true
-			return
+	if pricing, ok := lookupPricing(model, pricingOverride); ok {
+		cacheWriteRate := pricing.CacheWrite
+		if cacheWriteRate == 0 {
+			cacheWriteRate = pricing.Input
 		}
-	}
-	if p, ok := lookupPricing(model, pricingOverride); ok {
-		cw := p.CacheWrite
-		if cw == 0 {
-			cw = p.Input
-		}
-		m.CostUSD += float64(inTok)*p.Input +
-			float64(cacheRead)*p.CachedInput +
-			float64(cacheWrite)*cw +
-			float64(outTok)*p.Output
+		m.CostUSD += float64(usage.input)*pricing.Input +
+			float64(usage.cacheRead)*pricing.CachedInput +
+			float64(usage.cacheWrite)*cacheWriteRate +
+			float64(usage.output)*pricing.Output
 		m.CostKnown = true
 	}
 }
 
-// StatusLine formats the exact Freehand per-turn status footer (Appendix B, page 19):
-//
-//	[harness] turn <t> | context <c> tokens | total in <i> (cached <k>) out <o> | $<d> | <m> min elapsed
-func (m meterState) StatusLine(now time.Time) string {
+func (m meterState) statusLine(now time.Time) string {
 	windowPart := ""
 	if m.ContextWindow > 0 {
 		windowPart = " / " + formatIntComma(int64(m.ContextWindow))
@@ -187,35 +164,22 @@ func (m meterState) StatusLine(now time.Time) string {
 }
 
 func formatIntComma(n int64) string {
-	neg := n < 0
-	if neg {
-		n = -n
+	formatted := strconv.FormatInt(n, 10)
+	digits := strings.TrimPrefix(formatted, "-")
+	if len(digits) <= 3 {
+		return formatted
 	}
-	s := fmt.Sprintf("%d", n)
-	if len(s) <= 3 {
-		if neg {
-			return "-" + s
+	var grouped strings.Builder
+	if n < 0 {
+		grouped.WriteByte('-')
+	}
+	for i := range len(digits) {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			grouped.WriteByte(',')
 		}
-		return s
+		grouped.WriteByte(digits[i])
 	}
-	var out []byte
-	rem := len(s) % 3
-	if rem > 0 {
-		out = append(out, s[:rem]...)
-		if len(s) > rem {
-			out = append(out, ',')
-		}
-	}
-	for i := rem; i < len(s); i += 3 {
-		if i > rem {
-			out = append(out, ',')
-		}
-		out = append(out, s[i:i+3]...)
-	}
-	if neg {
-		return "-" + string(out)
-	}
-	return string(out)
+	return grouped.String()
 }
 
 func formatCompactTokens(n int) string {
@@ -226,34 +190,5 @@ func formatCompactTokens(n int) string {
 		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e3), ".0") + "k"
 	default:
 		return fmt.Sprintf("%d", n)
-	}
-}
-
-func int64FromMap(m map[string]any, keys ...string) int64 {
-	for _, k := range keys {
-		if v, ok := m[k]; ok {
-			if f, ok := floatFromAny(v); ok {
-				return int64(f)
-			}
-		}
-	}
-	return 0
-}
-
-func floatFromAny(v any) (float64, bool) {
-	switch n := v.(type) {
-	case float64:
-		return n, true
-	case float32:
-		return float64(n), true
-	case int:
-		return float64(n), true
-	case int64:
-		return float64(n), true
-	case json.Number:
-		f, err := n.Float64()
-		return f, err == nil
-	default:
-		return 0, false
 	}
 }

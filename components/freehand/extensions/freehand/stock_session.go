@@ -4,20 +4,26 @@ package freehand
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
+)
 
-	sdk "github.com/MichaelKinsy/PiG/extensions/sdk"
+type entryKind string
+
+const (
+	entryMessage       entryKind = "message"
+	entryUsage         entryKind = "usage"
+	entryBranchSummary entryKind = "branch_summary"
+	entryCompaction    entryKind = "compaction"
+	entryCustom        entryKind = "custom"
+	entryCustomMessage entryKind = "custom_message"
 )
 
 const (
 	transcriptEntryType = "pig-freehand/transcript"
 	meterEntryType      = "pig-freehand/meter"
+	noteEntryType       = "pig-freehand/note"
 )
 
-// A projection identifies the stock history at the point of an accepted edit.
-// It references unchanged messages by position and stores changed messages
-// inline. This supports reordering without copying the stock transcript.
 type transcriptProjection struct {
 	HostLen  int                `json:"host_len"`
 	HostSHA  string             `json:"host_sha"`
@@ -25,44 +31,44 @@ type transcriptProjection struct {
 }
 
 type projectedMessage struct {
-	Index   *int `json:"index,omitempty"`
-	Message any  `json:"message,omitempty"`
+	StockIndex    *int               `json:"index,omitempty"`
+	EditedMessage *transcriptMessage `json:"message,omitempty"`
 }
 
-func (s transcriptState) project(host []any) (transcriptProjection, bool) {
+func (s transcriptState) project(host []transcriptMessage) *transcriptProjection {
 	if !matchesHost(host, s.hostLen, s.hostSHA) {
-		return transcriptProjection{}, false
+		return nil
 	}
 	indices := make(map[string]int, s.hostLen)
-	for i, item := range host[:s.hostLen] {
-		indices[hostDigest([]any{item})] = i
+	for i := range s.hostLen {
+		indices[hostDigest(host[i:i+1])] = i
 	}
 	projection := transcriptProjection{
 		HostLen: s.hostLen, HostSHA: s.hostSHA, Messages: make([]projectedMessage, 0, len(s.items)),
 	}
-	for _, item := range s.items {
-		if index, ok := indices[hostDigest([]any{item})]; ok {
-			projection.Messages = append(projection.Messages, projectedMessage{Index: &index})
+	for i, item := range s.items {
+		if index, ok := indices[hostDigest(s.items[i:i+1])]; ok {
+			projection.Messages = append(projection.Messages, projectedMessage{StockIndex: &index})
 		} else {
-			projection.Messages = append(projection.Messages, projectedMessage{Message: item})
+			projection.Messages = append(projection.Messages, projectedMessage{EditedMessage: &item})
 		}
 	}
-	return projection, true
+	return &projection
 }
 
-func (p transcriptProjection) restore(host []any) ([]any, bool) {
-	if !matchesHost(host, p.HostLen, p.HostSHA) {
+func (p transcriptProjection) restore(host []transcriptMessage) ([]transcriptMessage, bool) {
+	if p.Messages == nil || !matchesHost(host, p.HostLen, p.HostSHA) {
 		return nil, false
 	}
-	items := make([]any, 0, len(p.Messages)+len(host)-p.HostLen)
+	items := make([]transcriptMessage, 0, len(p.Messages)+len(host)-p.HostLen)
 	for _, item := range p.Messages {
-		if item.Index != nil {
-			if *item.Index < 0 || *item.Index >= p.HostLen {
+		if item.StockIndex != nil {
+			if *item.StockIndex < 0 || *item.StockIndex >= p.HostLen || item.EditedMessage != nil {
 				return nil, false
 			}
-			items = append(items, host[*item.Index])
-		} else if _, ok := item.Message.(map[string]any); ok {
-			items = append(items, item.Message)
+			items = append(items, host[*item.StockIndex])
+		} else if item.EditedMessage != nil {
+			items = append(items, *item.EditedMessage)
 		} else {
 			return nil, false
 		}
@@ -76,67 +82,48 @@ type stockSession struct {
 	route      footerRoute
 }
 
-func readStockSession(ctx sdk.Context) (stockSession, error) {
-	manager := ctx.SessionManager()
-	branch, err := manager.GetBranch(nil)
-	if err != nil {
-		return stockSession{}, fmt.Errorf("read PiG session branch: %w", err)
-	}
-	if len(branch) == 0 {
-		return stockSession{}, nil
-	}
-	context, err := manager.BuildSessionContext()
-	if err != nil {
-		return stockSession{}, fmt.Errorf("build PiG session context: %w", err)
-	}
-	raw := make([]any, 0, len(context.Messages))
-	for _, message := range context.Messages {
-		raw = append(raw, message)
-	}
-	host := visibleHistory(raw)
-	session := stockSession{transcript: transcriptState{
-		items: host, hostLen: len(host), hostSHA: hostDigest(host),
-	}}
-	for _, message := range slices.Backward(context.Messages) {
-		if route := routeFromAssistant(message); route.model != "" {
+type savedEntry struct {
+	Type       entryKind       `json:"type"`
+	CustomType string          `json:"customType"`
+	Data       json.RawMessage `json:"data"`
+	Details    json.RawMessage `json:"details"`
+}
+
+func restoreStockSession(history []transcriptMessage, branch []savedEntry) stockSession {
+	host := visibleHistory(history)
+	session := stockSession{transcript: newTranscriptState(host)}
+	for _, message := range slices.Backward(history) {
+		if route := routeFromAssistant(message.meta); route.model != "" {
 			session.route = route
 			break
 		}
 	}
 	for _, entry := range slices.Backward(branch) {
-		switch entry["customType"] {
+		switch entry.CustomType {
 		case transcriptEntryType:
-			if session.transcript.adopted {
+			if session.transcript.overridesStock {
 				continue
 			}
 			var projection transcriptProjection
-			if decodeSessionData(entry["data"], &projection) {
+			if json.Unmarshal(entry.Data, &projection) == nil {
 				if items, ok := projection.restore(host); ok {
 					session.transcript.items = items
-					session.transcript.adopted = true
+					session.transcript.overridesStock = true
 				}
 			}
 		case meterEntryType:
 			if !session.meter.StartedAt.IsZero() {
 				continue
 			}
-			data := entry["data"]
-			if entry["type"] == "custom_message" {
-				data = entry["details"]
+			data := entry.Data
+			if entry.Type == entryCustomMessage {
+				data = entry.Details
 			}
 			var meter meterState
-			if decodeSessionData(data, &meter) {
+			if json.Unmarshal(data, &meter) == nil {
 				session.meter = meter
 			}
 		}
 	}
-	return session, nil
-}
-
-func decodeSessionData(data any, dest any) bool {
-	if data == nil {
-		return false
-	}
-	raw, err := json.Marshal(data)
-	return err == nil && json.Unmarshal(raw, dest) == nil
+	return session
 }

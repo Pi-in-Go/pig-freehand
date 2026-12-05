@@ -20,41 +20,29 @@ type contextComparison struct {
 	ActiveTokens   int `json:"active_tokens"`
 }
 
-func estimatedTokens(messages []any) int {
+func estimatedTokens(messages []transcriptMessage) int {
 	total := 0
-	for _, value := range messages {
-		if message, ok := value.(map[string]any); ok {
-			total += sdk.EstimateTokens(message)
-		}
+	for _, message := range messages {
+		total += estimatePiGTokens(message)
 	}
 	return total
 }
 
-func estimatedSystemTokens(messages []any) int {
-	total := 0
-	for _, value := range messages {
-		if message, ok := value.(map[string]any); ok && message["role"] == "system" {
-			total += sdk.EstimateTokens(message)
+func (s *runtimeState) updateContextComparison(messages []transcriptMessage) {
+	var systemTokens int
+	for _, message := range messages {
+		if message.meta.Role == roleSystem {
+			systemTokens += estimatePiGTokens(message)
 		}
 	}
-	return total
-}
-
-func (s *runtimeState) updateContextComparison(ctx sdk.Context, event map[string]any) (any, error) {
-	messages, ok := event["messages"].([]any)
-	if !ok {
-		return nil, nil
-	}
+	activeTokens := estimatedTokens(visibleHistory(messages))
 	s.mu.Lock()
-	systemTokens := estimatedSystemTokens(messages)
+	defer s.mu.Unlock()
 	s.contextSystemTokens = systemTokens
 	s.meter.ContextComparison = &contextComparison{
 		OriginalTokens: s.originalHistoryTokens + systemTokens,
-		ActiveTokens:   estimatedTokens(visibleHistory(messages)) + systemTokens,
+		ActiveTokens:   activeTokens + systemTokens,
 	}
-	s.mu.Unlock()
-	s.refreshFooter(ctx)
-	return nil, nil
 }
 
 type footerSnapshot struct {

@@ -9,9 +9,8 @@ import (
 	sdk "github.com/MichaelKinsy/PiG/extensions/sdk"
 )
 
-// NewForTest keeps scratch files and config inside the test's own directory.
 func NewForTest(now func() time.Time, root string) *sdk.Extension {
-	return newExtension(options{
+	return newExtension(runtimeOptions{
 		now:         now,
 		scratchRoot: root,
 		configPath:  filepath.Join(root, "config.json"),

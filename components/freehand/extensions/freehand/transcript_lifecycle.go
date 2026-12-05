@@ -10,24 +10,8 @@ import (
 	sdk "github.com/MichaelKinsy/PiG/extensions/sdk"
 )
 
-func visibleHistory(history []any) []any {
-	visible := make([]any, 0, len(history))
-	for _, item := range history {
-		message, _ := item.(map[string]any)
-		if message["role"] == "system" || (message["role"] == "assistant" &&
-			(message["stopReason"] == "error" || message["stopReason"] == "aborted")) {
-			continue
-		}
-		visible = append(visible, item)
-	}
-	return visible
-}
-
-func (s *runtimeState) syncTranscript(history []any) error {
-	if err := s.requireSession(); err != nil {
-		return err
-	}
-	edited, estimate, err := s.transcript.sync(visibleHistory(history), s.meter.LastContextTokens)
+func (s *runtimeState) syncTranscript(next transcriptState, host []transcriptMessage) error {
+	edited, estimate, err := s.transcript.sync(next, host, s.meter.LastContextTokens)
 	if err != nil {
 		return err
 	}
@@ -40,151 +24,131 @@ func (s *runtimeState) syncTranscript(history []any) error {
 	return nil
 }
 
-func (s *runtimeState) loadTranscriptContext(ctx sdk.Context, event map[string]any) (any, error) {
-	history, _ := event["messages"].([]any)
+func (s *runtimeState) loadTranscriptContext(history []transcriptMessage) ([]transcriptMessage, error) {
+	host := visibleHistory(history)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.responseCode = 0
-	if err := s.syncTranscript(history); err != nil {
+	if err := s.requireSession(); err != nil {
+		return nil, err
+	}
+	transcript := s.transcript
+	if err := s.syncTranscript(transcript.state, host); err != nil {
 		return nil, fmt.Errorf("syncing the Freehand transcript: %w", err)
 	}
-	s.originalHistoryTokens = estimatedTokens(visibleHistory(history))
-	tm := s.transcript
+	s.originalHistoryTokens = estimatedTokens(host)
 	if len(s.pendingNotes) > 0 {
-		next := tm.state
+		next := transcript.state
 		for _, note := range s.pendingNotes {
-			next.appendNote(note)
+			next.appendNote(note, s.opts.now())
 		}
-		if err := tm.save(next); err != nil {
+		if err := transcript.save(next); err != nil {
 			return nil, err
 		}
 		s.pendingNotes = nil
 	}
-	if tm.state.adopted {
-		return map[string]any{"messages": tm.state.items}, nil
+	if transcript.state.overridesStock {
+		return transcript.state.items, nil
 	}
 	return nil, nil
 }
 
-func (s *runtimeState) finishTranscriptTurn(ctx sdk.Context, event map[string]any) (any, error) {
-	boundary, _ := event["context"].(map[string]any)
-	history, ok := boundary["contextMessages"].([]any)
-	if !ok {
-		return nil, nil
-	}
-	message, _ := event["message"].(map[string]any)
-	stopReason, _ := message["stopReason"].(string)
-	errorMessage, _ := message["errorMessage"].(string)
-	usage, _ := ctx.GetContextUsage()
+type turnCompletion struct {
+	StopReason   stopReason `json:"stopReason"`
+	ErrorMessage string     `json:"errorMessage"`
+}
 
+type turnPersistence struct {
+	projection *transcriptProjection
+	meter      *meterState
+	statusLine string
+}
+
+func (s *runtimeState) finishTurn(host []transcriptMessage, completion turnCompletion, usage contextUsage) (turnPersistence, error) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.requireSession(); err != nil {
-		s.mu.Unlock()
-		return nil, err
+		return turnPersistence{}, err
 	}
-	if usage != nil {
-		if s.cfg.ContextWindow == 0 && usage.ContextWindow > 0 {
-			s.meter.ContextWindow = usage.ContextWindow
-		}
-		if s.meter.LastContextTokens == 0 && usage.Tokens != nil && *usage.Tokens > 0 {
-			s.meter.LastContextTokens = *usage.Tokens
-		}
+	if s.cfg.ContextWindow == 0 && usage.window > 0 {
+		s.meter.ContextWindow = usage.window
 	}
-	tm := s.transcript
-	next := tm.state
-	host := visibleHistory(history)
-	entries, _ := event["entries"].([]any)
+	if s.meter.LastContextTokens == 0 && usage.tokens > 0 {
+		s.meter.LastContextTokens = usage.tokens
+	}
+	next := s.transcript.state
 	s.retryNote = ""
-	success := stopReason != "error" && stopReason != "aborted"
-	if next.pending && stopReason == "error" && rejectsTranscriptEdit(s.responseCode, errorMessage) {
-		s.retryNote = "[harness] The provider rejected the edited transcript. The last accepted transcript was restored."
-		next.items = next.lastGood
-		next.lastGood = nil
-		next.pending = false
-		next.adopted = true
-		next.hostLen = len(host)
-		next.hostSHA = hostDigest(host)
-		if err := tm.save(next); err != nil {
-			s.retryNote = ""
-			s.mu.Unlock()
-			return nil, err
+	if next.pendingEdit && completion.StopReason == stopError && rejectsTranscriptEdit(s.responseCode, completion.ErrorMessage) {
+		if matchesHost(host, next.hostLen, next.hostSHA) {
+			next.items = next.rollbackItems
+			next.pendingEdit = false
+			next.rollbackItems = nil
+			next.appendHostMessages(host)
+		} else {
+			next = newTranscriptState(host)
 		}
-		entries = recordProjection(entries, next, host)
+		if err := s.transcript.save(next); err != nil {
+			return turnPersistence{}, err
+		}
+		s.retryNote = "[harness] The provider rejected the edited transcript. The last accepted transcript was restored."
 		s.meter.ContextComparison = &contextComparison{
 			OriginalTokens: estimatedTokens(host) + s.contextSystemTokens,
 			ActiveTokens:   estimatedTokens(next.items) + s.contextSystemTokens,
 		}
-	} else {
-		if success && next.pending {
-			entries = recordProjection(entries, next, host)
-			tm.state.pending = false
-			tm.state.lastGood = nil
-		}
-		if err := s.syncTranscript(history); err != nil {
-			s.mu.Unlock()
-			return nil, err
-		}
-		if success {
-			if s.cfg.StatusLineEnabled() {
-				entries = append(entries, map[string]any{
-					"type": "custom_message", "customType": meterEntryType,
-					"content": s.meter.StatusLine(s.opts.now()), "display": false, "details": s.meter,
-				})
-			} else {
-				entries = append(entries, map[string]any{"type": "custom", "customType": meterEntryType, "data": s.meter})
-			}
+		return turnPersistence{projection: next.project(host)}, nil
+	}
+
+	var result turnPersistence
+	success := !completion.StopReason.failed()
+	if success && next.pendingEdit {
+		result.projection = next.project(host)
+		next.pendingEdit = false
+		next.rollbackItems = nil
+	}
+	if err := s.syncTranscript(next, host); err != nil {
+		return turnPersistence{}, err
+	}
+	if success {
+		meter := s.meter
+		result.meter = &meter
+		if s.cfg.includeStatusLine() {
+			result.statusLine = meter.statusLine(s.opts.now())
 		}
 	}
-	s.mu.Unlock()
-	s.refreshFooter(ctx)
-	if len(entries) == 0 {
-		return nil, nil
-	}
-	return map[string]any{"entries": entries}, nil
+	return result, nil
 }
 
-func recordProjection(entries []any, state transcriptState, host []any) []any {
-	if projection, ok := state.project(host); ok {
-		return append(entries, map[string]any{"type": "custom", "customType": transcriptEntryType, "data": projection})
-	}
-	return entries
-}
-
-// PiG ends an errored turn before evaluating turn_end continuation. The
-// agent_before_settle boundary can resume the same run with a hidden message.
-func (s *runtimeState) retryRejectedTranscript(_ sdk.Context, event map[string]any) (any, error) {
+// PiG can resume an errored turn at agent_before_settle, after turn_end.
+func (s *runtimeState) retryRejectedTranscript(outcome runOutcome, history []transcriptMessage) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.retryNote == "" || event["outcome"] != "error" {
-		boundary, _ := event["context"].(map[string]any)
-		if history, ok := boundary["contextMessages"].([]any); ok {
-			return nil, s.syncTranscript(history)
+	if s.retryNote == "" || outcome != outcomeError {
+		if history != nil {
+			if err := s.requireSession(); err != nil {
+				return "", err
+			}
+			return "", s.syncTranscript(s.transcript.state, visibleHistory(history))
 		}
-		return nil, nil
+		return "", nil
 	}
 	note := s.retryNote
 	s.retryNote = ""
-	entries, _ := event["entries"].([]any)
-	return map[string]any{
-		"continue": true,
-		"entries": append(entries, map[string]any{
-			"type":       "custom_message",
-			"customType": "pig-freehand/note",
-			"content":    note,
-			"display":    false,
-		}),
-	}, nil
+	return note, nil
 }
 
-func (s *runtimeState) restoreStockBranch(ctx sdk.Context, _ map[string]any) (any, error) {
+func (s *runtimeState) restoreStockBranch(ctx sdk.Context) error {
 	stock, err := readStockSession(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	s.mu.Lock()
 	if err := s.requireSession(); err != nil {
 		s.mu.Unlock()
-		return nil, err
+		return err
+	}
+	if err := s.transcript.save(stock.transcript); err != nil {
+		s.mu.Unlock()
+		return err
 	}
 	s.meter = stock.meter
 	s.footerRoute = stock.route
@@ -194,13 +158,9 @@ func (s *runtimeState) restoreStockBranch(ctx sdk.Context, _ map[string]any) (an
 	if s.cfg.ContextWindow > 0 {
 		s.meter.ContextWindow = s.cfg.ContextWindow
 	}
-	err = s.transcript.save(stock.transcript)
 	s.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
 	s.refreshFooter(ctx)
-	return nil, nil
+	return nil
 }
 
 var messageSchemaPath = regexp.MustCompile(`\b(?:messages|input)(?:\[\d+\]|\.\d+)\.content\b`)

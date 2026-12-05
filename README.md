@@ -35,8 +35,8 @@ pig-freehand/
 │               ├── transcript.go      # Editable transcript.json sync, validation & rollback
 │               ├── meter.go           # Token/cache/cost accounting, pricing & status footer
 │               ├── config.go          # Reads freehand.json from PiG's configuration root
-│               ├── export_test.go     # Test injection helpers
-│               └── extension_test.go  # Wire-level fake PiG host test suite
+│               ├── *_test.go          # Unit tests and SDK wire tests
+│               └── e2e/               # End-to-end tests with the system PiG
 └── piglets/
     └── pig-freehand/                  # Piglet documentation and metadata
         ├── README.md
@@ -48,7 +48,7 @@ pig-freehand/
 
 From the repository root, run the checks with `devenv test`. The environment provides the development tools and uses your installed `pig` from `PATH`. The checks were verified with PiG 0.7.0.
 
-The checks validate the package and manifest, then run the extension tests with Go's race detector and the SDK staged by PiG. The end-to-end test uses a local mock model server and needs no provider credentials.
+The checks validate the package and manifest, then run the colocated unit and SDK wire tests with the SDK staged by PiG. The end-to-end suite runs separately in the extension's `e2e` package. Both suites use Go's race detector. The end-to-end suite uses a local mock model server and needs no provider credentials.
 
 To start the Piglet with your configured model, run this command from the repository root.
 
