@@ -7,7 +7,8 @@ build:
   targets: [linux/amd64, linux/arm64, darwin/arm64, darwin/amd64, windows/amd64]
   extensionRealization: fused
 
-# Omitted root tools retain PiG's normal built-ins. Freehand overrides bash.
+# No native built-in tools, including through CodeMode. Freehand supplies Bash.
+tools: []
 extensions:
   - name: freehand
     origins: [local:./components/freehand/extensions/freehand-enhanced]

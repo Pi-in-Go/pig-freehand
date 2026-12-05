@@ -6,7 +6,7 @@ Pure-Go [PiG](https://github.com/MichaelKinsy/PiG) extension implementing the **
 
 The package's default extension is **Minimal Freehand**. The repository's `piglet.yaml` selects Bash only and disables CodeMode, MCP, and ambient extension/skill discovery. Tool restrictions are enforced by the manifest, not by resetting the active tool selection in Go.
 
-**Freehand Enhanced** uses the thin `extensions/freehand-enhanced` entrypoint and the repository's `piglet-enhanced.yaml`. It shares the same runtime, adds CodeMode to PiG's active tools without replacing the other selections, and permits PiG's native MCP integration and workspace/user resource discovery. Its manifest retains PiG's normal built-in tools; Freehand supplies the Bash override.
+**Freehand Enhanced** uses the thin `extensions/freehand-enhanced` entrypoint and the repository's `piglet-enhanced.yaml`. It shares the same runtime, adds CodeMode to PiG's active tools without replacing the other selections, and permits PiG's native MCP integration and workspace/user resource discovery. Its `tools: []` ceiling excludes native built-in tools, including through CodeMode. Freehand supplies Bash, which also loads skill files.
 
 Enhanced composes a Freehand preamble with native project context, skill metadata, appended instructions, and extension sections. Existing user system-prompt content is preserved as additional instructions. Neither variant repeats the API tool declarations in prose. Skills are advertised by metadata and loaded on demand, not all inserted in full.
 

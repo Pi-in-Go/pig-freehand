@@ -7,11 +7,11 @@ Pure-Go [PiG](https://github.com/MichaelKinsy/PiG) extension and fused Piglet im
 | Variant | Run from this checkout | Capabilities |
 |---|---|---|
 | **Minimal Freehand** | `pig --piglet ./piglet.yaml` | Bash only; no ambient extensions, MCP, or skills; exact Freehand prompt. |
-| **Freehand Enhanced** | `pig --piglet ./piglet-enhanced.yaml` | PiG's normal built-in tools plus CodeMode, configured MCP servers, and workspace/user extensions and skills. |
+| **Freehand Enhanced** | `pig --piglet ./piglet-enhanced.yaml` | Bash and CodeMode, configured MCP servers, and workspace/user extensions and skills. No native built-in tools. |
 
 Both variants share editable memory, rollback, the resource meter, and the two-row footer. Tools are declared through the native model API, not repeated as a prose inventory. Enhanced uses Freehand as its preamble while retaining PiG's project instructions, skill metadata, appended user instructions, and extension sections such as MCP server summaries. It does not add stock PiG's tool inventory or generic rules. User `SYSTEM.md`/`--system-prompt` content is preserved as additional instructions rather than replacing Freehand's memory instructions.
 
-Enhanced enables CodeMode even without an MCP server. MCP connections, exposure modes, authentication, and skill loading remain PiG's native behavior: configure them in PiG, not in `freehand.json`. Enabling Enhanced grants the configured tools their normal capabilities; it is not a sandbox or a permission gate.
+Enhanced enables CodeMode even without an MCP server. Its `tools: []` ceiling excludes native tools such as `read`, `edit`, `write`, `grep`, `find`, and `ls`, both directly and through CodeMode. Skills load through Bash. MCP connections, exposure modes, authentication, and skill loading remain PiG's native behavior: configure them in PiG, not in `freehand.json`. Enabling Enhanced grants the configured tools their normal capabilities; it is not a sandbox or a permission gate.
 
 ## Minimal Design Mapping (Paper → PiG SDK)
 

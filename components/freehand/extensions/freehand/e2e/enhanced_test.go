@@ -80,8 +80,8 @@ func TestRealPiGEnhancedNativeIntegrations(t *testing.T) {
 		mu.Unlock()
 		switch step {
 		case 1:
-			path, _ := json.Marshal(skillPath)
-			code := fmt.Sprintf(`text(await tools.mcp__fixture__echo({text:"MCP_ROUNDTRIP_OK"})); text(await describeNamespace("mcp__fixture")); text(await tools.read({path:%s})); text(await tools.bash({command:"printf ENHANCED_BASH_OK",description:"Check Enhanced Bash"}));`, path)
+			command, _ := json.Marshal("cat -- '" + strings.ReplaceAll(skillPath, "'", "'\"'\"'") + "'")
+			code := fmt.Sprintf(`const unwanted = ALL_TOOLS.filter(t => ["read","edit","write","grep","find","ls","powershell"].includes(t.name)); if (unwanted.length) throw new Error("Unexpected native tools: " + JSON.stringify(unwanted)); text("NATIVE_TOOLS_ABSENT"); text(await tools.mcp__fixture__echo({text:"MCP_ROUNDTRIP_OK"})); text(await describeNamespace("mcp__fixture")); text(await tools.bash({command:%s,description:"Read the skill"})); text(await tools.bash({command:"printf ENHANCED_BASH_OK",description:"Check Enhanced Bash"}));`, command)
 			writeSSEToolCall(w, "integrations", "codemode", map[string]any{"code": code}, 1000, 100)
 		case 2:
 			writeSSEToolCall(w, "prune", "bash", map[string]any{"command": `jq '{items:[.items[0]]}' "$FREEHAND_SESSION/transcript.json" > "$FREEHAND_SESSION/edit.json" && mv "$FREEHAND_SESSION/edit.json" "$FREEHAND_SESSION/transcript.json"`}, 1000, 100)
@@ -112,6 +112,8 @@ func TestRealPiGEnhancedNativeIntegrations(t *testing.T) {
 	writeFixture(filepath.Join(fixture.agentDir, "APPEND_SYSTEM.md"), "USER_APPEND_INSTRUCTIONS\n")
 	config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"fixture": map[string]any{"url": mcp.URL, "description": "MCP_SERVER_SUMMARY"}}})
 	writeFixture(filepath.Join(fixture.agentDir, "mcp.json"), string(config))
+	// Neither user defaults nor an explicit CLI selection may widen the Piglet.
+	writeFixture(filepath.Join(fixture.agentDir, "settings.json"), `{"defaultTools":["+read","+edit","+write","+grep","+find","+ls","+powershell"]}`)
 	sessions := filepath.Join(fixture.workDir, "sessions")
 	out := fixture.run(t, "Exercise Enhanced integrations", "--session-dir", sessions)
 	if !strings.Contains(out, "ENHANCED_DONE") {
@@ -125,16 +127,17 @@ func TestRealPiGEnhancedNativeIntegrations(t *testing.T) {
 	fixture.run(t, "Resume Enhanced", "--session", logs[0])
 	fixture.run(t, "/skill:review Review this", "--no-session")
 	fixture.run(t, "Disable skills", "--no-session", "--no-skills")
+	fixture.run(t, "Try to widen the tool selection", "--no-session", "--tools", "bash,codemode,read,edit,write,grep,find,ls,powershell")
 	fixture.manifest = minimal
 	fixture.run(t, "Check Minimal isolation", "--no-session")
 	fixture.requireScratchReleased(t)
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(requests) != 7 {
-		t.Fatalf("expected 7 model requests, got %d", len(requests))
+	if len(requests) != 8 {
+		t.Fatalf("expected 8 model requests, got %d", len(requests))
 	}
-	for i, request := range requests[:6] {
+	for i, request := range requests[:7] {
 		prompt, _ := request.Messages[0]["content"].(string)
 		for _, marker := range []string{"Nothing else is decided for you.", "PROJECT_INSTRUCTIONS", "USER_SYSTEM_INSTRUCTIONS", "USER_APPEND_INSTRUCTIONS", "<mcp_servers>", "MCP_SERVER_SUMMARY"} {
 			if !strings.Contains(prompt, marker) {
@@ -151,13 +154,12 @@ func TestRealPiGEnhancedNativeIntegrations(t *testing.T) {
 		for _, tool := range request.Tools {
 			tools = append(tools, tool.Function.Name)
 		}
-		for _, name := range []string{"bash", "read", "edit", "write", "codemode"} {
-			if !slices.Contains(tools, name) {
-				t.Errorf("Enhanced request %d missing %q: %v", i+1, name, tools)
-			}
+		slices.Sort(tools)
+		if !slices.Equal(tools, []string{"bash", "codemode"}) {
+			t.Errorf("Enhanced request %d must declare only Bash and CodeMode, got %v", i+1, tools)
 		}
-		if slices.Contains(tools, "mcp__fixture__echo") {
-			t.Error("default MCP exposure must remain indirect, not a direct declaration")
+		if i != 5 && !strings.Contains(prompt, "Use bash to load a skill's file") {
+			t.Errorf("Enhanced request %d must load skills with Bash rather than native read", i+1)
 		}
 	}
 	firstPrompt, _ := requests[0].Messages[0]["content"].(string)
@@ -165,7 +167,7 @@ func TestRealPiGEnhancedNativeIntegrations(t *testing.T) {
 		t.Error("native discovery must not eagerly inject complete skill/server instructions")
 	}
 	toolResult := lastToolMessage(requests[1].Messages)
-	for _, marker := range []string{"MCP_ROUNDTRIP_OK", "FULL_MCP_INSTRUCTIONS_ON_DEMAND", "REVIEW_SKILL_BODY", "ENHANCED_BASH_OK"} {
+	for _, marker := range []string{"NATIVE_TOOLS_ABSENT", "MCP_ROUNDTRIP_OK", "FULL_MCP_INSTRUCTIONS_ON_DEMAND", "REVIEW_SKILL_BODY", "ENHANCED_BASH_OK"} {
 		if !strings.Contains(toolResult, marker) {
 			t.Errorf("CodeMode integration did not return %q: %s", marker, toolResult)
 		}
@@ -173,7 +175,7 @@ func TestRealPiGEnhancedNativeIntegrations(t *testing.T) {
 	if !containsMessageText(requests[4].Messages, "user", "REVIEW_SKILL_BODY") {
 		t.Error("native /skill:review expansion did not inject its body")
 	}
-	minimalRequest := requests[6]
+	minimalRequest := requests[7]
 	minimalPrompt, _ := minimalRequest.Messages[0]["content"].(string)
 	if len(minimalRequest.Tools) != 1 || minimalRequest.Tools[0].Function.Name != "bash" ||
 		strings.Contains(minimalPrompt, "PROJECT_INSTRUCTIONS") || strings.Contains(minimalPrompt, "REVIEW_SKILL_DESCRIPTION") ||

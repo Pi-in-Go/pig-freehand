@@ -10,10 +10,10 @@ From the repository root:
 
 ```bash
 pig --piglet ./piglet.yaml           # Minimal: Bash only
-pig --piglet ./piglet-enhanced.yaml  # Enhanced: native tools, CodeMode, MCP, skills
+pig --piglet ./piglet-enhanced.yaml  # Enhanced: Bash, CodeMode, MCP, skills
 ```
 
-Enhanced preserves PiG's configured MCP exposure modes, resource discovery, and project/skill instructions while keeping Freehand's editable memory and meter. Configure MCP and skills through PiG's normal settings. Both variants use native API tool declarations rather than a prose tool list.
+Enhanced excludes native built-in tools such as `read`, `grep`, and `ls`, even through CodeMode. Bash loads skill files. Enhanced preserves PiG's configured MCP exposure modes, resource discovery, and project/skill instructions while keeping Freehand's editable memory and meter. Configure MCP and skills through PiG's normal settings. Both variants use native API tool declarations rather than a prose tool list.
 
 ## Build or install with PiG
 
