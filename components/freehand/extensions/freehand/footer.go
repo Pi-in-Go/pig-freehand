@@ -83,25 +83,59 @@ func (s *runtimeState) refreshFooter(ctx sdk.Context) {
 		for _, key := range slices.Sorted(maps.Keys(statuses)) {
 			frame.statuses = append(frame.statuses, footerLabel(statuses[key]))
 		}
-		return []string{formatFooter(frame, width, ctx.UITheme().Fg)}
+		return formatFooter(frame, width, ctx.UITheme().Fg)
 	})
 }
 
-func formatFooter(data footerSnapshot, width int, color func(string, string) string) string {
-	line := footerContext(data.context, data.window, width, color)
-	if tui.VisibleWidth(line) > width {
-		return tui.TruncateToWidth(line, width, "…", false)
+// The workspace sits above a stock-style stats row, with the model on the right.
+func formatFooter(data footerSnapshot, width int, color func(string, string) string) []string {
+	if width <= 0 {
+		return []string{"", ""}
 	}
-	add := func(variants ...string) {
-		for _, part := range variants {
-			if part != "" && tui.VisibleWidth(line+" · "+part) <= width {
-				line += " · " + part
-				return
-			}
+	workspace := data.workspace
+	if data.branch != "" {
+		workspace += " (" + footerLabel(data.branch) + ")"
+	}
+	if data.sessionName != "" {
+		workspace += " • " + data.sessionName
+	}
+	for _, status := range data.statuses {
+		if status != "" {
+			workspace += " · " + status
 		}
 	}
+	workspace = tui.TruncateToWidth(workspace, width, "…", false)
 
+	left := footerContext(data.context, data.window, width, color)
+	left = tui.TruncateToWidth(left, width, "…", false)
+	right := ""
+	model := data.model.label(data.route)
+	withProvider := model
+	if data.providers > 1 && data.model.provider != "" {
+		withProvider = "(" + data.model.provider + ") " + model
+	}
+	for _, variant := range []string{withProvider, model, data.model.id} {
+		if variant != "" && tui.VisibleWidth(left)+2+tui.VisibleWidth(variant) <= width {
+			right = variant
+			break
+		}
+	}
+	available := width
+	if right != "" {
+		available -= tui.VisibleWidth(right) + 2
+	}
+	add := func(part string) {
+		if tui.VisibleWidth(left+" · "+part) <= available {
+			left += " · " + part
+		}
+	}
 	totals := data.totals
+	if totals.Input > 0 {
+		add("↑" + formatCompactTokens(totals.Input))
+	}
+	if totals.Output > 0 {
+		add("↓" + formatCompactTokens(totals.Output))
+	}
 	if totals.Cost.Total > 0 || data.model.subscription {
 		cost := fmt.Sprintf("$%.3f", totals.Cost.Total)
 		if totals.Cost.Total > 0 && totals.Cost.Total < .001 {
@@ -112,13 +146,6 @@ func formatFooter(data footerSnapshot, width int, color func(string, string) str
 		}
 		add(cost)
 	}
-	add(data.model.label(data.route), data.model.id)
-	if totals.Input > 0 {
-		add("↑" + formatCompactTokens(totals.Input))
-	}
-	if totals.Output > 0 {
-		add("↓" + formatCompactTokens(totals.Output))
-	}
 	if totals.CacheRead > 0 {
 		add("R" + formatCompactTokens(totals.CacheRead))
 	}
@@ -128,25 +155,10 @@ func formatFooter(data footerSnapshot, width int, color func(string, string) str
 	if totals.cacheHit != nil && (totals.CacheRead > 0 || totals.CacheWrite > 0) {
 		add(fmt.Sprintf("CH%.1f%%", *totals.cacheHit))
 	}
-	if data.providers > 1 && data.model.provider != "" {
-		add(data.model.provider)
+	if right != "" {
+		left += strings.Repeat(" ", width-tui.VisibleWidth(left)-tui.VisibleWidth(right)) + right
 	}
-
-	suffix := ""
-	if data.branch != "" {
-		suffix = " (" + footerLabel(data.branch) + ")"
-	}
-	project := data.workspace + suffix
-	shortProject := filepath.Base(data.workspace) + suffix
-	if data.sessionName != "" {
-		add(project+" • "+data.sessionName, shortProject+" • "+data.sessionName, data.sessionName)
-	} else {
-		add(project, shortProject)
-	}
-	for _, status := range data.statuses {
-		add(status)
-	}
-	return line
+	return []string{workspace, left}
 }
 
 func footerContext(comparison *contextComparison, window, width int, color func(string, string) string) string {

@@ -19,24 +19,34 @@ func TestFooterKeepsBothEstimatesInNarrowTerminal(t *testing.T) {
 	}
 	frame.totals.Cost.Total = .013
 	wide := formatFooter(frame, 140, nil)
-	for _, text := range []string{"ctx ~8.6k → ~5.2k / 500k (1.0%)", "$0.013", "deepseek-v4.1-flash • high", "↑1.2k · ↓300", "~/projects/workspace (main)"} {
-		if !strings.Contains(wide, text) {
-			t.Fatalf("wide footer missing %q in %q", text, wide)
+	if len(wide) != 2 || wide[0] != "~/projects/workspace (main)" {
+		t.Fatalf("expected a separate workspace row, got %q", wide)
+	}
+	for _, text := range []string{"ctx ~8.6k → ~5.2k / 500k (1.0%)", "$0.013", "deepseek-v4.1-flash • high", "↑1.2k · ↓300"} {
+		if !strings.Contains(wide[1], text) {
+			t.Fatalf("stats row missing %q in %q", text, wide[1])
 		}
 	}
-	if got := formatFooter(frame, 110, nil); !strings.Contains(got, " · workspace (main)") {
-		t.Fatalf("expected the directory basename and branch when the path does not fit, got %q", got)
+	if tui.VisibleWidth(wide[1]) != 140 || !strings.HasSuffix(wide[1], "deepseek-v4.1-flash • high") {
+		t.Fatalf("model must be right-aligned: %q", wide[1])
 	}
 	const narrow = 20
 	got := formatFooter(frame, narrow, nil)
-	if got != "ctx ~8.6k → ~5.2k" {
+	if got[1] != "ctx ~8.6k → ~5.2k" {
 		t.Fatalf("narrow footer must prioritize the comparison, got %q", got)
 	}
-	for width := 1; width < 110; width++ {
-		if got := formatFooter(frame, width, nil); tui.VisibleWidth(got) > width || strings.Contains(got, "\n") {
-			t.Fatalf("footer exceeded %d columns: %q", width, got)
+	for width := 0; width < 240; width++ {
+		rows := formatFooter(frame, width, nil)
+		if len(rows) != 2 {
+			t.Fatalf("expected two rows at width %d, got %q", width, rows)
+		}
+		for _, row := range rows {
+			if tui.VisibleWidth(row) > width || strings.Contains(row, "\n") {
+				t.Fatalf("footer exceeded %d columns: %q", width, rows)
+			}
 		}
 	}
+
 }
 
 func TestFooterRestoresStockDetails(t *testing.T) {
@@ -51,13 +61,18 @@ func TestFooterRestoresStockDetails(t *testing.T) {
 		statuses: []string{"workspace ready"},
 	}
 	color := func(token, text string) string { return "[" + token + "]" + text }
-	got := formatFooter(frame, 230, color)
+	rows := formatFooter(frame, 230, color)
+	got := strings.Join(rows, "\n")
 	for _, want := range []string{"[error]ctx", "(95.0%)", "auto • high → physical-model • medium",
 		"$0.000 (sub)", "↑40", "↓50", "R130", "W10", "CH81.2%", "router",
 		"~/projects/work (main) • Example session", "workspace ready"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %q", want, got)
 		}
+	}
+	if !strings.HasPrefix(rows[0], "~/projects/work (main) • Example session") ||
+		!strings.HasSuffix(rows[1], "(router) auto • high → physical-model • medium") {
+		t.Fatalf("workspace/model split is incorrect: %q", rows)
 	}
 	if !strings.HasPrefix(footerContext(&contextComparison{ActiveTokens: 72}, 100, 80, color), "[warning]") {
 		t.Fatal("context usage above 70% should use the PiG warning color")

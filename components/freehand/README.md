@@ -5,12 +5,12 @@ Pure-Go [PiG](https://github.com/MichaelKinsy/PiG) extension implementing the **
 ## What it does
 
 - **A1 (Strategy):** Uses FreeHand's short runtime description on `before_agent_start` and fills in the active transcript path and PiG image syntax.
-- **A2 (Execution):** Exposes one `bash(command, description, timeout_s?)` tool. Commands in the same response run in order. Bash defaults to 120 seconds, accepts 1 to 86,400 seconds per call, and stops when PiG cancels the tool. Full shell output is available under `$FREEHAND_SESSION/log/outputs/` until the session closes.
+- **A2 (Execution):** Exposes one `bash(command, description, timeout_s?)` tool. Commands in the same response run in order. Bash defaults to 120 seconds, accepts 1 to 86,400 seconds per call, and stops when PiG cancels the tool. The collapsed tool card shows the call's description; press Ctrl+O to reveal the raw command. Tool output keeps PiG's normal preview. Full shell output is available under `$FREEHAND_SESSION/log/outputs/` until the session closes.
 - **A3 (Memory and meter):** Cancels PiG's automatic compaction and checks the temporary `transcript.json` for edits. Malformed edits restore the previous working context. When the provider rejects an edit with a recognized validation error, Freehand restores the last accepted context and retries through PiG. Accepted edits and meter messages are saved through the PiG SDK in the native session file.
 
 The transcript uses PiG message objects under `items`. To add a PNG, place a block like `{"type":"image","mimeType":"image/png","data":"BASE64"}` in a user message's `content` array. PiG encodes it for the selected provider.
 
-The terminal footer shows the estimated token counts for the same PiG branch before and after Freehand's edits. Both estimates include the shared system prompt and tool declarations. The single row shows PiG's session usage, model and thinking level, cache activity, and workspace and session details as space permits. The token comparison takes priority in narrow terminals.
+The terminal footer shows the estimated token counts for the same PiG branch before and after Freehand's edits. Both estimates include the shared system prompt and tool declarations. The first row shows the workspace, branch, and session details. The second row shows context estimates, PiG's session usage and cache activity on the left, with the model and thinking level aligned on the right as space permits. The token comparison takes priority in narrow terminals.
 
 ## Slash commands
 

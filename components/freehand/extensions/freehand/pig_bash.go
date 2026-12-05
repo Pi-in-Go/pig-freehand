@@ -64,6 +64,7 @@ func (s *runtimeState) registerTools(ext *sdk.Extension) {
 		},
 		Execute: s.executeBash,
 	})
+	ext.SetToolRenderers(bashToolName, sdk.ToolRenderers{Call: renderBashCall})
 }
 
 func (s *runtimeState) executeBash(ctx sdk.Context, params map[string]any) (any, error) {

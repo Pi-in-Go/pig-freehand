@@ -27,10 +27,14 @@ func TestRegistrationSingleBashToolAndHandlers(t *testing.T) {
 		t.Fatalf("expected exactly 1 tool (bash), got %d", len(h.register.Tools))
 	}
 	var tool struct {
-		Name string `json:"name"`
+		Name        string `json:"name"`
+		RendersCall bool   `json:"renders_call"`
 	}
 	if err := json.Unmarshal(h.register.Tools[0], &tool); err != nil {
 		t.Fatalf("unmarshal tool: %v", err)
+	}
+	if !tool.RendersCall {
+		t.Fatal("bash must register its description-first call renderer")
 	}
 	if tool.Name != "bash" {
 		t.Fatalf("expected single tool named bash, got %q", tool.Name)
@@ -45,6 +49,29 @@ func TestRegistrationSingleBashToolAndHandlers(t *testing.T) {
 	h.mu.Unlock()
 	if len(active) != 1 || active[0] != "bash" {
 		t.Fatalf("expected active tools [bash], got %v", active)
+	}
+}
+
+func TestBashCallRendererOverSDKWire(t *testing.T) {
+	cwd := t.TempDir()
+	h := startHost(t, freehand.NewForTest(time.Now, filepath.Join(cwd, "scratch")), cwd)
+	for _, expanded := range []bool{false, true} {
+		response := h.request(map[string]any{
+			"method": "render_tool", "tool": "bash",
+			"args": map[string]any{
+				"card": "bash-card", "phase": "call", "width": 80,
+				"args":    map[string]any{"description": "Inspect repository", "command": "git status --short"},
+				"context": map[string]any{"expanded": expanded},
+			},
+		})
+		if response.Error != nil {
+			t.Fatalf("render_tool error: %+v", response.Error)
+		}
+		lines, err := json.Marshal(response.Result["lines"])
+		if err != nil || !strings.Contains(string(lines), "Inspect repository") ||
+			strings.Contains(string(lines), "git status --short") != expanded {
+			t.Fatalf("unexpected rendered call (expanded=%t): %s (%v)", expanded, lines, err)
+		}
 	}
 }
 
