@@ -73,6 +73,7 @@ func (p transcriptProjection) restore(host []any) ([]any, bool) {
 type stockSession struct {
 	transcript transcriptState
 	meter      meterState
+	route      footerRoute
 }
 
 func readStockSession(ctx sdk.Context) (stockSession, error) {
@@ -96,6 +97,12 @@ func readStockSession(ctx sdk.Context) (stockSession, error) {
 	session := stockSession{transcript: transcriptState{
 		items: host, hostLen: len(host), hostSHA: hostDigest(host),
 	}}
+	for _, message := range slices.Backward(context.Messages) {
+		if route := routeFromAssistant(message); route.model != "" {
+			session.route = route
+			break
+		}
+	}
 	for _, entry := range slices.Backward(branch) {
 		switch entry["customType"] {
 		case transcriptEntryType:

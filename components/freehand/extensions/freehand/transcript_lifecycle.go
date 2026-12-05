@@ -48,6 +48,7 @@ func (s *runtimeState) loadTranscriptContext(ctx sdk.Context, event map[string]a
 	if err := s.syncTranscript(history); err != nil {
 		return nil, fmt.Errorf("syncing the Freehand transcript: %w", err)
 	}
+	s.originalHistoryTokens = estimatedTokens(visibleHistory(history))
 	tm := s.transcript
 	if len(s.pendingNotes) > 0 {
 		next := tm.state
@@ -109,6 +110,10 @@ func (s *runtimeState) finishTranscriptTurn(ctx sdk.Context, event map[string]an
 			return nil, err
 		}
 		entries = recordProjection(entries, next, host)
+		s.meter.ContextComparison = &contextComparison{
+			OriginalTokens: estimatedTokens(host) + s.contextSystemTokens,
+			ActiveTokens:   estimatedTokens(next.items) + s.contextSystemTokens,
+		}
 	} else {
 		if success && next.pending {
 			entries = recordProjection(entries, next, host)
@@ -130,9 +135,8 @@ func (s *runtimeState) finishTranscriptTurn(ctx sdk.Context, event map[string]an
 			}
 		}
 	}
-	bar := s.meter.StatusBar(s.opts.now())
 	s.mu.Unlock()
-	ctx.SetStatus(statusKey, bar)
+	s.refreshFooter(ctx)
 	if len(entries) == 0 {
 		return nil, nil
 	}
@@ -178,18 +182,25 @@ func (s *runtimeState) restoreStockBranch(ctx sdk.Context, _ map[string]any) (an
 		return nil, err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := s.requireSession(); err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
 	s.meter = stock.meter
+	s.footerRoute = stock.route
 	if s.meter.StartedAt.IsZero() {
 		s.meter = newMeterState(s.opts.now())
 	}
 	if s.cfg.ContextWindow > 0 {
 		s.meter.ContextWindow = s.cfg.ContextWindow
 	}
-	return nil, s.transcript.save(stock.transcript)
+	err = s.transcript.save(stock.transcript)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	s.refreshFooter(ctx)
+	return nil, nil
 }
 
 var messageSchemaPath = regexp.MustCompile(`\b(?:messages|input)(?:\[\d+\]|\.\d+)\.content\b`)

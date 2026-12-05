@@ -9,7 +9,7 @@ Pure-Go [PiG](https://github.com/MichaelKinsy/PiG) extension and fused Piglet im
 | **A1: Strategy** | A short descriptive prompt with no workflow rules | Uses the FreeHand prompt with the active transcript path and PiG's image block format. |
 | **A2: Execution** | One Bash tool with a model-controlled timeout | Runs calls in order and uses PiG's cancellation signal. Full output is available in the session's scratch directory while it runs. |
 | **A3: Memory** | Editable transcript and model-managed context | Uses a temporary editable file and saves accepted edits as custom entries in PiG's session. PiG auto-compaction is disabled while Freehand is active. |
-| **Meter** | One context, usage, cost, and elapsed-time line per turn | Uses PiG's native custom messages and reports status in PiG's footer. |
+| **Meter** | One context, usage, cost, and elapsed-time line per turn | Uses PiG's native custom messages and shows estimated unedited and active context in a single terminal footer. |
 
 ## Repository Layout
 

@@ -27,8 +27,6 @@ import (
 	sdk "github.com/MichaelKinsy/PiG/extensions/sdk"
 )
 
-const statusKey = "freehand"
-
 // options allows deterministic dependency injection in unit tests.
 type options struct {
 	now         func() time.Time
@@ -61,19 +59,24 @@ func newExtension(opts options) *sdk.Extension {
 type runtimeState struct {
 	opts options
 
-	mu           sync.Mutex
-	cwd          string
-	sessionDir   string
-	sessionErr   error
-	configPath   string
-	cfg          Config
-	transcript   *transcriptManager
-	meter        meterState
-	pendingNotes []string
-	callSeq      int
-	modelName    string
-	retryNote    string
-	responseCode int
+	mu                    sync.Mutex
+	cwd                   string
+	sessionDir            string
+	sessionErr            error
+	configPath            string
+	cfg                   Config
+	transcript            *transcriptManager
+	meter                 meterState
+	pendingNotes          []string
+	callSeq               int
+	modelName             string
+	retryNote             string
+	responseCode          int
+	originalHistoryTokens int
+	contextSystemTokens   int
+	footerLedger          footerLedger
+	footerModel           footerModel
+	footerRoute           footerRoute
 }
 
 func (s *runtimeState) startSession(ctx sdk.Context) error {
@@ -134,6 +137,10 @@ func (s *runtimeState) startSession(ctx sdk.Context) error {
 	s.callSeq = 0
 	s.retryNote = ""
 	s.responseCode = 0
+	s.originalHistoryTokens = 0
+	s.contextSystemTokens = 0
+	s.footerLedger = footerLedger{}
+	s.footerRoute = stock.route
 	return nil
 }
 
@@ -253,16 +260,24 @@ func (s *runtimeState) registerLifecycle(ext *sdk.Extension) {
 	// Session start: initialize session directory, restrict active tools to ONLY bash.
 	ext.OnEvent(sdk.EventSessionStart, func(ctx sdk.Context, _ map[string]any) (any, error) {
 		err := s.startSession(ctx)
+		usage, _ := ctx.GetContextUsage()
+		model := readFooterModel(ctx)
 		s.mu.Lock()
 		s.sessionErr = err
 		s.modelName = ctx.Model()
-		bar := s.meter.StatusBar(s.opts.now())
+		s.footerModel = model
+		if s.cfg.ContextWindow == 0 && usage != nil && usage.ContextWindow > 0 {
+			s.meter.ContextWindow = usage.ContextWindow
+		}
 		s.mu.Unlock()
 
 		// Freehand A2: expose only the single bash primitive.
 		ctx.SetActiveTools([]string{"bash"})
-		ctx.SetStatus(statusKey, bar)
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
+		s.refreshFooter(ctx)
+		return nil, nil
 	})
 
 	// PiG sends this on quit and when switching, forking, or reloading.
@@ -271,7 +286,9 @@ func (s *runtimeState) registerLifecycle(ext *sdk.Extension) {
 		err := s.removeScratch()
 		s.mu.Unlock()
 
-		ctx.ClearStatus(statusKey)
+		if ctx.Mode() == "tui" && ctx.HasUI() {
+			_ = ctx.SetFooterRenderer(nil)
+		}
 		return nil, err
 	})
 	ext.OnEvent(sdk.EventSessionTree, s.restoreStockBranch)
@@ -283,9 +300,29 @@ func (s *runtimeState) registerLifecycle(ext *sdk.Extension) {
 
 	// Track active model changes for pricing.
 	ext.OnEvent(sdk.EventModelSelect, func(ctx sdk.Context, _ map[string]any) (any, error) {
+		usage, _ := ctx.GetContextUsage()
+		model := readFooterModel(ctx)
 		s.mu.Lock()
 		s.modelName = ctx.Model()
+		s.footerModel = model
+		s.meter.ContextWindow = s.cfg.ContextWindow
+		if s.meter.ContextWindow == 0 && usage != nil {
+			s.meter.ContextWindow = usage.ContextWindow
+		}
 		s.mu.Unlock()
+		s.refreshFooter(ctx)
+		return nil, nil
+	})
+	ext.OnEvent(sdk.EventThinkingLevelSelect, func(ctx sdk.Context, data map[string]any) (any, error) {
+		level, _ := data["level"].(string)
+		s.mu.Lock()
+		s.footerModel.thinking = footerLabel(level)
+		s.mu.Unlock()
+		s.refreshFooter(ctx)
+		return nil, nil
+	})
+	ext.OnEvent(sdk.EventSessionInfoChanged, func(ctx sdk.Context, _ map[string]any) (any, error) {
+		s.refreshFooter(ctx)
 		return nil, nil
 	})
 
@@ -326,19 +363,17 @@ func (s *runtimeState) registerLifecycle(ext *sdk.Extension) {
 	})
 
 	// Track turn index.
-	ext.OnEvent(sdk.EventTurnStart, func(ctx sdk.Context, _ map[string]any) (any, error) {
+	ext.OnEvent(sdk.EventTurnStart, func(_ sdk.Context, _ map[string]any) (any, error) {
 		s.mu.Lock()
 		s.meter.Turn++
-		bar := s.meter.StatusBar(s.opts.now())
 		s.mu.Unlock()
-		ctx.SetStatus(statusKey, bar)
 		return nil, nil
 	})
 
 	// Track token and cost accounting on assistant messages.
 	ext.OnEvent(sdk.EventMessageEnd, func(ctx sdk.Context, data map[string]any) (any, error) {
 		msg, _ := data["message"].(map[string]any)
-		if msg == nil {
+		if msg["role"] != "assistant" {
 			return nil, nil
 		}
 		s.mu.Lock()
@@ -347,14 +382,17 @@ func (s *runtimeState) registerLifecycle(ext *sdk.Extension) {
 			model = m
 		}
 		s.meter.RecordMessageUsage(msg, model, s.cfg.PricingPerToken)
-		bar := s.meter.StatusBar(s.opts.now())
+		if route := routeFromAssistant(msg); route.model != "" {
+			s.footerRoute = route
+		}
 		s.mu.Unlock()
 
-		ctx.SetStatus(statusKey, bar)
+		s.refreshFooter(ctx)
 		return nil, nil
 	})
 
 	ext.OnEvent(sdk.EventContext, s.loadTranscriptContext)
+	ext.OnEvent(sdk.EventContextWithSystem, s.updateContextComparison)
 	ext.OnEvent(sdk.EventAfterProviderResponse, func(_ sdk.Context, event map[string]any) (any, error) {
 		status, _ := event["status"].(float64)
 		s.mu.Lock()
@@ -364,6 +402,10 @@ func (s *runtimeState) registerLifecycle(ext *sdk.Extension) {
 	})
 	ext.OnEvent(sdk.EventTurnEnd, s.finishTranscriptTurn)
 	ext.OnEvent(sdk.EventAgentBeforeSettle, s.retryRejectedTranscript)
+	ext.OnEvent(sdk.EventAgentSettled, func(ctx sdk.Context, _ map[string]any) (any, error) {
+		s.refreshFooter(ctx)
+		return nil, nil
+	})
 }
 
 func (s *runtimeState) registerCommands(ext *sdk.Extension) {
@@ -398,17 +440,17 @@ func (s *runtimeState) registerCommands(ext *sdk.Extension) {
 				ctx.Notify("Editable transcript: "+transcriptPath, "info")
 			case "reset-meter":
 				s.mu.Lock()
+				comparison := s.meter.ContextComparison
+				window := s.meter.ContextWindow
 				s.meter = newMeterState(s.opts.now())
-				if s.cfg.ContextWindow > 0 {
-					s.meter.ContextWindow = s.cfg.ContextWindow
-				}
-				bar := s.meter.StatusBar(s.opts.now())
+				s.meter.ContextComparison = comparison
+				s.meter.ContextWindow = window
 				meter := s.meter
 				s.mu.Unlock()
 				if err := ctx.AppendEntry(meterEntryType, meter); err != nil {
 					return err
 				}
-				ctx.SetStatus(statusKey, bar)
+				s.refreshFooter(ctx)
 				ctx.Notify("Freehand meter reset.", "info")
 			default:
 				ctx.Notify("Usage: /freehand [status | transcript | reset-meter]", "info")

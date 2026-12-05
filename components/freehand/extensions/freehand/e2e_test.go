@@ -381,7 +381,7 @@ func TestRealPiGTranscriptRecoveryAndResume(t *testing.T) {
 	defer server.Close()
 	fixture := newPiGFixture(t, server.URL)
 	sessions := filepath.Join(fixture.workDir, "pig-sessions")
-	first := fixture.run(t, "ORIGINAL_CONTEXT", "--session-dir", sessions)
+	first := fixture.run(t, "ORIGINAL_CONTEXT "+strings.Repeat("extra verification context ", 80), "--session-dir", sessions)
 	fixture.requireScratchReleased(t)
 	if !strings.Contains(first, "RECOVERY_DONE") {
 		t.Fatalf("PiG failed to recover from the rejected edit:\n%s", first)
@@ -398,6 +398,26 @@ func TestRealPiGTranscriptRecoveryAndResume(t *testing.T) {
 		!strings.Contains(string(raw), `"customType":"pig-freehand/meter"`) ||
 		!strings.Contains(string(raw), "[harness] turn 4 |") {
 		t.Fatal("the stock session file did not contain accepted edits and the completed turn's meter")
+	}
+	var lastComparison struct {
+		OriginalTokens int `json:"original_tokens"`
+		ActiveTokens   int `json:"active_tokens"`
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		var entry struct {
+			CustomType string `json:"customType"`
+			Details    struct {
+				Comparison json.RawMessage `json:"context_comparison"`
+			} `json:"details"`
+		}
+		if json.Unmarshal([]byte(line), &entry) == nil && entry.CustomType == "pig-freehand/meter" && len(entry.Details.Comparison) > 0 {
+			if err := json.Unmarshal(entry.Details.Comparison, &lastComparison); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if lastComparison.ActiveTokens <= 0 || lastComparison.OriginalTokens <= lastComparison.ActiveTokens {
+		t.Fatalf("the saved meter did not compare the unedited and pruned context: %+v", lastComparison)
 	}
 	fixture.runPiG(t, "Continue in stock PiG", "--session", logs[0])
 	fixture.run(t, "Continue the session", "--session", logs[0])

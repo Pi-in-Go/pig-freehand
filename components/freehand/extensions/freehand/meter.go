@@ -12,17 +12,18 @@ import (
 
 // meterState tracks resource metrics saved in the stock PiG session.
 type meterState struct {
-	Turn              int       `json:"turn"`
-	LastContextTokens int       `json:"last_context_tokens"`
-	ContextWindow     int       `json:"context_window,omitempty"`
-	InputTokens       int64     `json:"input_tokens"`
-	CachedTokens      int64     `json:"cached_tokens"`
-	CacheWriteTokens  int64     `json:"cache_write_tokens"`
-	OutputTokens      int64     `json:"output_tokens"`
-	CostUSD           float64   `json:"cost_usd"`
-	CostKnown         bool      `json:"cost_known"`
-	ContextEdits      int       `json:"context_edits"`
-	StartedAt         time.Time `json:"started_at"`
+	Turn              int                `json:"turn"`
+	LastContextTokens int                `json:"last_context_tokens"`
+	ContextWindow     int                `json:"context_window,omitempty"`
+	InputTokens       int64              `json:"input_tokens"`
+	CachedTokens      int64              `json:"cached_tokens"`
+	CacheWriteTokens  int64              `json:"cache_write_tokens"`
+	OutputTokens      int64              `json:"output_tokens"`
+	CostUSD           float64            `json:"cost_usd"`
+	CostKnown         bool               `json:"cost_known"`
+	ContextEdits      int                `json:"context_edits"`
+	StartedAt         time.Time          `json:"started_at"`
+	ContextComparison *contextComparison `json:"context_comparison,omitempty"`
 }
 
 func newMeterState(now time.Time) meterState {
@@ -185,28 +186,6 @@ func (m meterState) StatusLine(now time.Time) string {
 	)
 }
 
-// StatusBar renders a compact live status string for PiG's footer (`ctx.SetStatus("freehand", ...)`).
-func (m meterState) StatusBar(now time.Time) string {
-	var parts []string
-	parts = append(parts, fmt.Sprintf("freehand t%d", m.Turn))
-	if m.ContextWindow > 0 && m.LastContextTokens > 0 {
-		pct := int(math.Round(float64(m.LastContextTokens) * 100 / float64(m.ContextWindow)))
-		parts = append(parts, fmt.Sprintf("ctx %s/%s (%d%%)", formatCompactTokens(m.LastContextTokens), formatCompactTokens(m.ContextWindow), pct))
-	} else if m.LastContextTokens > 0 {
-		parts = append(parts, fmt.Sprintf("ctx %s", formatCompactTokens(m.LastContextTokens)))
-	}
-	if m.CostKnown {
-		parts = append(parts, fmt.Sprintf("$%.2f", m.CostUSD))
-	}
-	if m.ContextEdits > 0 {
-		parts = append(parts, fmt.Sprintf("%d edits", m.ContextEdits))
-	}
-	if !m.StartedAt.IsZero() {
-		parts = append(parts, fmt.Sprintf("%.1fm", math.Max(0, now.Sub(m.StartedAt).Minutes())))
-	}
-	return strings.Join(parts, " · ")
-}
-
 func formatIntComma(n int64) string {
 	neg := n < 0
 	if neg {
@@ -242,9 +221,9 @@ func formatIntComma(n int64) string {
 func formatCompactTokens(n int) string {
 	switch {
 	case n >= 1_000_000:
-		return fmt.Sprintf("%.1fM", float64(n)/1e6)
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e6), ".0") + "m"
 	case n >= 1_000:
-		return fmt.Sprintf("%.1fK", float64(n)/1e3)
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e3), ".0") + "k"
 	default:
 		return fmt.Sprintf("%d", n)
 	}

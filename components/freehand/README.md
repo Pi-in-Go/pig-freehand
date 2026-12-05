@@ -10,6 +10,8 @@ Pure-Go [PiG](https://github.com/MichaelKinsy/PiG) extension implementing the **
 
 The transcript uses PiG message objects under `items`. To add a PNG, place a block like `{"type":"image","mimeType":"image/png","data":"BASE64"}` in a user message's `content` array. PiG encodes it for the selected provider.
 
+The terminal footer shows the estimated token counts for the same PiG branch before and after Freehand's edits. Both estimates include the shared system prompt and tool declarations. The single row shows PiG's session usage, model and thinking level, cache activity, and workspace and session details as space permits. The token comparison takes priority in narrow terminals.
+
 ## Slash commands
 
 - `/freehand` or `/freehand status` — show current turn, context size, cumulative tokens/cost, elapsed time, session path, and edit count.
