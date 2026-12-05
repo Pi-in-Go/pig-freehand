@@ -8,3 +8,9 @@
 # OS / editor noise
 .DS_Store
 *.swp
+
+# devenv
+/.devenv/
+/.devenv.flake.nix
+devenv.local.nix
+devenv.local.yaml

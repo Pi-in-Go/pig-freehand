@@ -4,12 +4,12 @@ Pure-Go [PiG](https://github.com/MichaelKinsy/PiG) extension and fused Piglet im
 
 ## Design Mapping (Paper → PiG SDK)
 
-| Axis | Freehand Paper Specification (Appendix B) | `pig-freehand` Implementation (`PiG/extensions/sdk v0.9.0`) |
+| Axis | Freehand Paper Specification (Appendix B) | `pig-freehand` Implementation (`PiG/extensions/sdk v0.7.0`) |
 |---|---|---|
-| **A1: Strategy** | Verbatim ~200-word descriptive prompt (`{transcript_path}`, `{image_part}`), zero workflow rules or runtime reminders | `EventBeforeAgentStart` sets `systemPromptOptions.customPrompt` + `systemPrompt` and clears preset prompt sections |
-| **A2: Execution** | Single `bash(command, timeout_s?)` primitive (`bash -lc`, default `120s`, model-controlled `1..86400s`, process-group kill) | `RegisterTool("bash")` + `ctx.SetActiveTools([]string{"bash"})` on `EventSessionStart`; middle-truncation saves full output to `<session>/log/outputs/` |
-| **A3: Memory** | Disable threshold auto-compaction; editable `transcript.json` with native image blocks and automatic rollback on malformed edits | `EventSessionBeforeCompact` returns `{"cancel": true}`; `EventContext` detects SHA-256 edits, preserves current-turn tail, rolls back to `.state/transcript.last_good.json` with `[harness]` feedback |
-| **Meter** | Per-turn status footer: `[harness] turn <t> \| context <c> tokens \| total in <i> (cached <k>) out <o> \| $<d> \| <m> min elapsed` | Tracked via `EventTurnStart`, `EventMessageEnd`, `ctx.GetContextUsage()`, and appended to every `bash` tool output + live `ctx.SetStatus("freehand", ...)` |
+| **A1: Strategy** | A short descriptive prompt with no workflow rules | Uses the FreeHand prompt with the active transcript path and PiG's image block format. |
+| **A2: Execution** | One Bash tool with a model-controlled timeout | Runs calls in order and uses PiG's cancellation signal. Full output is available in the session's scratch directory while it runs. |
+| **A3: Memory** | Editable transcript and model-managed context | Uses a temporary editable file and saves accepted edits as custom entries in PiG's session. PiG auto-compaction is disabled while Freehand is active. |
+| **Meter** | One context, usage, cost, and elapsed-time line per turn | Uses PiG's native custom messages and reports status in PiG's footer. |
 
 ## Repository Layout
 
@@ -17,6 +17,7 @@ Pure-Go [PiG](https://github.com/MichaelKinsy/PiG) extension and fused Piglet im
 pig-freehand/
 ├── LICENSE
 ├── README.md
+├── piglet.yaml                       # Fused PiG Piglet manifest
 ├── components/
 │   └── freehand/                      # Standalone installable PiG Package (@pi-in-go/pig-freehand)
 │       ├── LICENSE
@@ -25,48 +26,44 @@ pig-freehand/
 │       ├── provenance.json
 │       └── extensions/
 │           └── freehand/
-│               ├── go.mod             # Requires github.com/MichaelKinsy/PiG/extensions/sdk v0.9.0
+│               ├── go.mod             # Requires github.com/MichaelKinsy/PiG/extensions/sdk v0.7.0
 │               ├── extension.go       # Extension() factory, lifecycle hooks, /freehand command
-│               ├── prompt.go          # Verbatim Freehand prompt & provider image_part mapping
+│               ├── prompt.go          # FreeHand prompt with PiG image syntax
 │               ├── bash.go            # Single bash(command, timeout_s?) primitive
 │               ├── proc_unix.go       # Process-group isolation & kill (Unix)
 │               ├── proc_windows.go    # Process termination fallback (Windows)
 │               ├── transcript.go      # Editable transcript.json sync, validation & rollback
 │               ├── meter.go           # Token/cache/cost accounting, pricing & status footer
-│               ├── config.go          # $FREEHAND_SESSION & config.json loader
+│               ├── config.go          # Reads freehand.json from PiG's configuration root
 │               ├── export_test.go     # Test injection helpers
 │               └── extension_test.go  # Wire-level fake PiG host test suite
 └── piglets/
-    └── pig-freehand/                  # Fused PiG Piglet manifest
+    └── pig-freehand/                  # Piglet documentation and metadata
         ├── README.md
         ├── catalog.json
-        ├── piglet.yaml
         └── provenance.json
 ```
 
-## Quick Start
+## Verify and run with devenv
 
-### Install as a PiG Package
+From the repository root, run the checks with `devenv test`. The environment provides the development tools and uses your installed `pig` from `PATH`. The checks were verified with PiG 0.7.0.
+
+The checks validate the package and manifest, then run the extension tests with Go's race detector and the SDK staged by PiG. The end-to-end test uses a local mock model server and needs no provider credentials.
+
+To start the Piglet with your configured model, run this command from the repository root.
+
 ```bash
-pig install ./components/freehand
+devenv shell -- pig --piglet ./piglet.yaml
 ```
 
-### Build as a Fused Piglet Binary
-```bash
-pig piglet build ./piglets/pig-freehand
-```
-
-### Run Unit & Wire-Level Tests
-```bash
-# With PiG's staged SDK (e.g., via `pig reload --sdk-path` or a local PiG checkout):
-cd components/freehand/extensions/freehand
-go test -v -race ./...
-```
+For package installation and fused binary builds, see the [Piglet README](piglets/pig-freehand/README.md).
 
 ## Configuration & Commands
 
-- `FREEHAND_SESSION`: overrides the session directory holding `transcript.json`, `config.json`, `.state/`, and `log/outputs/` (default: `<cwd>/.freehand`).
-- `/freehand [status | transcript | reset-meter]`: inspect harness metrics, print the active `transcript.json` path, or reset the meter.
+- Freehand creates a new editable transcript in your user cache when PiG starts or resumes a session and removes it when you close or switch sessions. Bash receives the scratch directory as `FREEHAND_SESSION`.
+- PiG's session file holds the conversation, accepted Freehand edits, and meter messages. With `--no-session`, PiG keeps those entries in memory for the run.
+- Set Freehand options in `freehand.json` under PiG's configuration root. Stock PiG keeps using its normal settings and can open the same session file.
+- Run `/freehand status` for metrics, `/freehand transcript` for the active path, or `/freehand reset-meter` to reset the meter.
 
 ## Credits
 

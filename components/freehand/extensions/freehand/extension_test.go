@@ -175,8 +175,12 @@ func (h *fakeHost) handleHostCall(id string, call *wireCall) {
 	var args map[string]any
 	_ = json.Unmarshal(call.Args, &args)
 
-	result := map[string]any{}
+	var result any = map[string]any{}
 	switch call.Method {
+	case "sessionRead":
+		if args["method"] == "getBranch" {
+			result = []any{}
+		}
 	case "setActiveTools":
 		if rawTools, ok := args["tools"].([]any); ok {
 			tools := make([]string, 0, len(rawTools))
@@ -273,6 +277,7 @@ func (h *fakeHost) execCommand(name, args string) *wireResponse {
 }
 
 func (h *fakeHost) stop() {
+	_ = h.emit(sdk.EventSessionShutdown, map[string]any{})
 	h.write(map[string]any{"type": "shutdown"})
 	_ = h.nc.Close()
 	select {
@@ -283,10 +288,19 @@ func (h *fakeHost) stop() {
 
 // ── Tests ────────────────────────────────────────────────────────────────────
 
+func scratchTranscript(t *testing.T, root string) string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(root, "session-*", "transcript.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("expected exactly one scratch transcript, found %v (%v)", files, err)
+	}
+	return files[0]
+}
+
 func TestRegistrationSingleBashToolAndHandlers(t *testing.T) {
 	cwd := t.TempDir()
 	sessionDir := filepath.Join(cwd, ".freehand")
-	ext := freehand.NewForTest(func(string) string { return "" }, time.Now, sessionDir)
+	ext := freehand.NewForTest(time.Now, sessionDir)
 	h := startHost(t, ext, cwd)
 
 	if h.register.Name != "freehand" {
@@ -321,7 +335,7 @@ func TestRegistrationSingleBashToolAndHandlers(t *testing.T) {
 func TestSystemPromptVerbatimAndCompactionCancelled(t *testing.T) {
 	cwd := t.TempDir()
 	sessionDir := filepath.Join(cwd, "fh-session")
-	ext := freehand.NewForTest(func(string) string { return "" }, time.Now, sessionDir)
+	ext := freehand.NewForTest(time.Now, sessionDir)
 	h := startHost(t, ext, cwd)
 
 	_ = h.emit(sdk.EventSessionStart, map[string]any{})
@@ -354,7 +368,7 @@ func TestSystemPromptVerbatimAndCompactionCancelled(t *testing.T) {
 	customPrompt, _ := promptOpts["customPrompt"].(string)
 	directPrompt, _ := promptResult["systemPrompt"].(string)
 
-	wantPath := filepath.Join(sessionDir, "transcript.json")
+	wantPath := scratchTranscript(t, sessionDir)
 	for label, sp := range map[string]string{"customPrompt": customPrompt, "systemPrompt": directPrompt} {
 		if !strings.Contains(sp, "Nothing else is decided for you.") {
 			t.Fatalf("%s missing core Freehand statement: %q", label, sp)
@@ -362,8 +376,8 @@ func TestSystemPromptVerbatimAndCompactionCancelled(t *testing.T) {
 		if !strings.Contains(sp, wantPath) {
 			t.Fatalf("%s missing transcript path %q: %q", label, wantPath, sp)
 		}
-		if !strings.Contains(sp, "an image block") {
-			t.Fatalf("%s missing anthropic image_part 'an image block': %q", label, sp)
+		if !strings.Contains(sp, `"type":"image","mimeType":"image/png","data":"<base64>"`) {
+			t.Fatalf("%s missing PiG image block: %q", label, sp)
 		}
 	}
 	if sections, ok := basResp.Result["_pigPromptSections"].(map[string]any); ok && len(sections) != 0 {
@@ -376,7 +390,7 @@ func TestBashToolExecutionTimeoutAndStatusFooter(t *testing.T) {
 	sessionDir := filepath.Join(cwd, "fh-session")
 	t0 := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	now := t0
-	ext := freehand.NewForTest(func(string) string { return "" }, func() time.Time { return now }, sessionDir)
+	ext := freehand.NewForTest(func() time.Time { return now }, sessionDir)
 	h := startHost(t, ext, cwd)
 
 	_ = h.emit(sdk.EventSessionStart, map[string]any{})
@@ -408,12 +422,6 @@ func TestBashToolExecutionTimeoutAndStatusFooter(t *testing.T) {
 	if !strings.Contains(content, "[exit code: 0]") {
 		t.Fatalf("expected exit code 0 in result, got: %q", content)
 	}
-	if !strings.Contains(content, "[harness] turn 1 |") {
-		t.Fatalf("expected [harness] status footer in result, got: %q", content)
-	}
-	if !strings.Contains(content, "1.5 min elapsed") {
-		t.Fatalf("expected 1.5 min elapsed in status footer, got: %q", content)
-	}
 
 	// 2. Model-controlled short timeout (1 second) kills sleeping command.
 	toResp := h.execTool("bash", map[string]any{
@@ -430,12 +438,32 @@ func TestBashToolExecutionTimeoutAndStatusFooter(t *testing.T) {
 	if !strings.Contains(toContent, "[exit code: 124]") {
 		t.Fatalf("expected exit code 124 on timeout, got: %q", toContent)
 	}
+
+	final := map[string]any{"role": "assistant", "content": "done", "stopReason": "stop"}
+	history := []any{map[string]any{"role": "user", "content": "task"}, final}
+	resp = h.emit(sdk.EventTurnEnd, map[string]any{
+		"message": final,
+		"context": map[string]any{"contextMessages": history},
+	})
+	if resp.Error != nil {
+		t.Fatalf("turn_end error: %+v", resp.Error)
+	}
+	raw, err := os.ReadFile(scratchTranscript(t, sessionDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	boundary, _ := resp.Result["_pigBoundaryResult"].(map[string]any)
+	entry, _ := json.Marshal(boundary["entries"])
+	if strings.Count(string(entry), "[harness] turn 1 |") != 1 ||
+		!strings.Contains(string(entry), "1.5 min elapsed") || !strings.Contains(string(raw), `"content": "done"`) {
+		t.Fatalf("expected final reply in scratch and one native meter entry, got transcript %s and entries %s", raw, entry)
+	}
 }
 
 func TestTranscriptSelfManagementAdoptAndRollback(t *testing.T) {
 	cwd := t.TempDir()
 	sessionDir := filepath.Join(cwd, "fh-session")
-	ext := freehand.NewForTest(func(string) string { return "" }, time.Now, sessionDir)
+	ext := freehand.NewForTest(time.Now, sessionDir)
 	h := startHost(t, ext, cwd)
 
 	_ = h.emit(sdk.EventSessionStart, map[string]any{})
@@ -451,7 +479,7 @@ func TestTranscriptSelfManagementAdoptAndRollback(t *testing.T) {
 		t.Fatalf("context event 1 error: %+v", ctxResp1.Error)
 	}
 
-	transcriptPath := filepath.Join(sessionDir, "transcript.json")
+	transcriptPath := scratchTranscript(t, sessionDir)
 	if _, err := os.Stat(transcriptPath); err != nil {
 		t.Fatalf("expected transcript.json to exist: %v", err)
 	}
@@ -463,7 +491,7 @@ func TestTranscriptSelfManagementAdoptAndRollback(t *testing.T) {
 			map[string]any{
 				"role": "user",
 				"content": []any{
-					map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}},
+					map[string]any{"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="},
 				},
 			},
 		},
@@ -483,16 +511,15 @@ func TestTranscriptSelfManagementAdoptAndRollback(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected adopted messages in context response, got %+v", ctxResp2.Result)
 	}
-	// 2 edited items + 1 preserved tail item = 3 items.
-	if len(adopted) != 3 {
-		t.Fatalf("expected 3 adopted messages (2 edited + 1 tail), got %d: %+v", len(adopted), adopted)
+	if len(adopted) != 4 {
+		t.Fatalf("expected 2 edited messages, 1 preserved message, and 1 edit note, got %+v", adopted)
 	}
 
 	// Now corrupt transcript.json and verify automatic rollback + [harness] feedback note.
 	if err := os.WriteFile(transcriptPath, []byte("{not valid json"), 0o644); err != nil {
 		t.Fatalf("write corrupt transcript: %v", err)
 	}
-	ctxResp3 := h.emit(sdk.EventContext, map[string]any{"messages": adopted})
+	ctxResp3 := h.emit(sdk.EventContext, map[string]any{"messages": msgs2})
 	if ctxResp3.Error != nil {
 		t.Fatalf("context event 3 error: %+v", ctxResp3.Error)
 	}
@@ -506,21 +533,17 @@ func TestTranscriptSelfManagementAdoptAndRollback(t *testing.T) {
 		t.Fatalf("expected reverted transcript.json to be valid JSON, got error: %v", err)
 	}
 
-	// Next bash tool output should include the [harness] rollback feedback note.
-	bashResp := h.execTool("bash", map[string]any{"command": "echo ok"})
-	if bashResp.Error != nil {
-		t.Fatalf("bash tool after rollback error: %+v", bashResp.Error)
-	}
-	bashOut := extractToolText(bashResp.Result)
-	if !strings.Contains(bashOut, "transcript.json was edited but could not be loaded") {
-		t.Fatalf("expected rollback warning note in bash output, got: %q", bashOut)
+	messages, _ := json.Marshal(ctxResp3.Result["messages"])
+	if !strings.Contains(string(messages), "transcript.json could not be loaded") ||
+		!strings.Contains(string(messages), "initial task (pruned)") {
+		t.Fatalf("expected restored context and rollback warning in next model request, got: %s", messages)
 	}
 }
 
 func TestFreehandSlashCommand(t *testing.T) {
 	cwd := t.TempDir()
 	sessionDir := filepath.Join(cwd, "fh-session")
-	ext := freehand.NewForTest(func(string) string { return "" }, time.Now, sessionDir)
+	ext := freehand.NewForTest(time.Now, sessionDir)
 	h := startHost(t, ext, cwd)
 
 	_ = h.emit(sdk.EventSessionStart, map[string]any{})
@@ -557,7 +580,7 @@ func extractToolText(res map[string]any) string {
 func TestTranscriptPrunePersistsAcrossSubsequentTurns(t *testing.T) {
 	cwd := t.TempDir()
 	sessionDir := filepath.Join(cwd, "fh-session")
-	ext := freehand.NewForTest(func(string) string { return "" }, time.Now, sessionDir)
+	ext := freehand.NewForTest(time.Now, sessionDir)
 	h := startHost(t, ext, cwd)
 
 	_ = h.emit(sdk.EventSessionStart, map[string]any{})
@@ -572,33 +595,32 @@ func TestTranscriptPrunePersistsAcrossSubsequentTurns(t *testing.T) {
 	_ = h.emit(sdk.EventContext, map[string]any{"messages": hostMsgs1})
 
 	// Model prunes transcript.json down to just the user message.
-	transcriptPath := filepath.Join(sessionDir, "transcript.json")
+	transcriptPath := scratchTranscript(t, sessionDir)
 	pruned, _ := json.MarshalIndent(map[string]any{"items": []any{hostMsgs1[0]}}, "", " ")
 	if err := os.WriteFile(transcriptPath, pruned, 0o644); err != nil {
 		t.Fatalf("write pruned transcript: %v", err)
 	}
 
-	// Turn 2: host appends 2 new messages (total 5 in host), expects 1 pruned + 2 tail = 3.
+	// Keep the edited message, two new host messages, and the edit note.
 	hostMsgs2 := append(append([]any(nil), hostMsgs1...),
 		map[string]any{"role": "assistant", "content": "step 2"},
 		map[string]any{"role": "toolResult", "content": "ok 2"},
 	)
 	resp2 := h.emit(sdk.EventContext, map[string]any{"messages": hostMsgs2})
 	msgs2, _ := resp2.Result["messages"].([]any)
-	if len(msgs2) != 3 {
-		t.Fatalf("turn 2: expected 3 messages (1 pruned + 2 tail), got %d", len(msgs2))
+	if len(msgs2) != 4 {
+		t.Fatalf("turn 2: expected 4 messages, got %d", len(msgs2))
 	}
 
-	// Turn 3: NO further edit on disk; host appends 2 more messages (total 7 in host).
-	// Pruned Turn 1 must stay pruned -> 3 + 2 = 5 messages (NOT 7!).
+	// Append the two new host messages to the edited context.
 	hostMsgs3 := append(append([]any(nil), hostMsgs2...),
 		map[string]any{"role": "assistant", "content": "step 3"},
 		map[string]any{"role": "toolResult", "content": "ok 3"},
 	)
 	resp3 := h.emit(sdk.EventContext, map[string]any{"messages": hostMsgs3})
 	msgs3, _ := resp3.Result["messages"].([]any)
-	if len(msgs3) != 5 {
-		t.Fatalf("turn 3: expected pruned context to persist at 5 messages (not snap back to 7), got %d", len(msgs3))
+	if len(msgs3) != 6 {
+		t.Fatalf("turn 3: expected 6 messages with the pruning applied, got %d", len(msgs3))
 	}
 }
 
@@ -613,7 +635,7 @@ func TestConfigOverridesAndOutputTruncation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ext := freehand.NewForTest(func(string) string { return "" }, time.Now, sessionDir)
+	ext := freehand.NewForTest(time.Now, sessionDir)
 	h := startHost(t, ext, cwd)
 
 	_ = h.emit(sdk.EventSessionStart, map[string]any{})
@@ -632,7 +654,7 @@ func TestConfigOverridesAndOutputTruncation(t *testing.T) {
 	if strings.Contains(out, "[harness] turn") {
 		t.Fatalf("expected status_line=false to suppress [harness] footer, got: %q", out)
 	}
-	matches, err := filepath.Glob(filepath.Join(sessionDir, "log", "outputs", "turn_*.txt"))
+	matches, err := filepath.Glob(filepath.Join(filepath.Dir(scratchTranscript(t, sessionDir)), "log", "outputs", "turn_*.txt"))
 	if err != nil || len(matches) != 1 {
 		t.Fatalf("expected saved full output under log/outputs/, got %v (err=%v)", matches, err)
 	}

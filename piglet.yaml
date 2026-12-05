@@ -9,7 +9,10 @@ build:
   extensionRealization: fused
 
 packages:
-  freehand: local:../../components/freehand
+  freehand: local:./components/freehand
+
+# Freehand provides its own bash tool.
+tools: []
 
 extensions:
   - name: freehand
@@ -21,6 +24,3 @@ extensions:
 discovery:
   extensions: []
   skills: []
-
-settings:
-  quietStartup: true

@@ -3,20 +3,17 @@
 package freehand
 
 import (
-	"bytes"
-	"context"
-	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
+	"unicode/utf8"
 )
 
-// bashResult captures the execution outcome of a single bash(command, timeout_s?) call.
 type bashResult struct {
 	Output      string
 	ExitCode    int
@@ -27,107 +24,108 @@ type bashResult struct {
 	SavedOutput string
 }
 
-// syncBuffer is a goroutine-safe bytes.Buffer for capturing combined stdout+stderr.
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-// runBash executes command via `bash -lc <command>` inside workdir with a model-controlled
-// timeout in [1, 86400] seconds. Combined stdout and stderr are returned alongside exit code.
-func runBash(parent context.Context, command, workdir string, timeoutS int, sessionDir string, turn, callSeq, maxChars int) bashResult {
-	timeoutS = clampTimeoutS(timeoutS, defaultBashTimeoutS)
+// runBash writes both streams directly to disk. Background processes that
+// inherit the output descriptors can keep logging after the shell exits.
+func runBash(abort <-chan struct{}, command, workdir string, timeoutS int, sessionDir string, turn, callSeq, maxChars int) bashResult {
 	start := time.Now()
+	result := bashResult{ExitCode: -1, TimeoutS: timeoutS}
+	select {
+	case <-abort:
+		result.ExitCode = 130
+		return result
+	default:
+	}
 
-	ctx, cancel := context.WithTimeout(parent, time.Duration(timeoutS)*time.Second)
-	defer cancel()
+	dir := filepath.Join(sessionDir, logDirname, outputsDirname)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		result.Output = fmt.Sprintf("could not create bash output directory: %v", err)
+		return result
+	}
+	output, err := os.CreateTemp(dir, fmt.Sprintf("turn_%04d_call_%02d_*.txt", turn, callSeq))
+	if err != nil {
+		result.Output = fmt.Sprintf("could not open bash output log: %v", err)
+		return result
+	}
+	defer output.Close()
 
 	cmd := exec.Command("bash", "-lc", command)
-	if strings.TrimSpace(workdir) != "" {
-		cmd.Dir = workdir
-	}
+	cmd.Dir = workdir
+	cmd.Env = append(cmd.Environ(), EnvSessionDir+"="+sessionDir)
+	cmd.Stdout, cmd.Stderr = output, output
 	configureProcessGroup(cmd)
-
-	var out syncBuffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-
 	if err := cmd.Start(); err != nil {
-		return bashResult{
-			Output:   fmt.Sprintf("failed to start bash: %v", err),
-			ExitCode: -1,
-			TimeoutS: timeoutS,
-			Duration: time.Since(start),
-		}
+		result.Output = fmt.Sprintf("failed to start bash: %v", err)
+		return result
 	}
 
-	waitCh := make(chan error, 1)
-	go func() {
-		waitCh <- cmd.Wait()
-	}()
-
-	var waitErr error
-	timedOut := false
+	wait := make(chan error, 1)
+	go func() { wait <- cmd.Wait() }()
+	timer := time.NewTimer(time.Duration(timeoutS) * time.Second)
+	defer timer.Stop()
 	select {
-	case waitErr = <-waitCh:
-	case <-ctx.Done():
-		timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
+	case err := <-wait:
+		result.ExitCode = cmd.ProcessState.ExitCode()
+		if err != nil && result.ExitCode == -1 {
+			result.Output = err.Error()
+		}
+	case <-timer.C:
 		killProcessGroup(cmd)
-		select {
-		case waitErr = <-waitCh:
-		case <-time.After(3 * time.Second):
-			waitErr = ctx.Err()
-		}
+		<-wait
+		result.TimedOut = true
+		result.ExitCode = 124
+	case <-abort:
+		killProcessGroup(cmd)
+		<-wait
+		result.ExitCode = 130
 	}
-
-	dur := time.Since(start)
-	exitCode := 0
-	if timedOut {
-		exitCode = 124
-	} else if waitErr != nil {
-		var exitErr *exec.ExitError
-		if errors.As(waitErr, &exitErr) {
-			exitCode = exitErr.ExitCode()
-		} else {
-			exitCode = -1
-		}
+	result.Duration = time.Since(start)
+	shown, truncated, err := readBashOutput(output, maxChars)
+	if err != nil {
+		result.Output = fmt.Sprintf("could not read bash output: %v", err)
+		return result
 	}
-
-	raw := out.String()
-	truncated := false
-	savedPath := ""
-	if maxChars > 0 && len(raw) > maxChars {
-		truncated = true
-		savedPath = saveFullOutput(sessionDir, turn, callSeq, raw)
-		raw = middleTruncate(raw, maxChars, savedPath)
+	if shown != "" {
+		result.Output = shown
 	}
-
-	return bashResult{
-		Output:      raw,
-		ExitCode:    exitCode,
-		TimedOut:    timedOut,
-		TimeoutS:    timeoutS,
-		Duration:    dur,
-		Truncated:   truncated,
-		SavedOutput: savedPath,
-	}
+	result.Truncated = truncated
+	result.SavedOutput = output.Name()
+	return result
 }
 
-// formatBashResult renders the combined stdout/stderr, timeout notice, exit code,
-// pending harness notes, and the one-line status footer.
-func formatBashResult(res bashResult, notes []string, statusLine string) string {
+func readBashOutput(output *os.File, maxChars int) (string, bool, error) {
+	const previewLimit = 4_000_000
+	info, err := output.Stat()
+	if err != nil {
+		return "", false, err
+	}
+	if info.Size() <= previewLimit {
+		raw, err := io.ReadAll(io.NewSectionReader(output, 0, info.Size()))
+		if err != nil {
+			return "", false, err
+		}
+		text := strings.ToValidUTF8(string(raw), "�")
+		shown := middleTruncate(text, maxChars, output.Name())
+		return shown, shown != text, nil
+	}
+
+	// Allow up to four bytes per preview character without reading the full log.
+	half := min(previewLimit/2, min(maxChars, previewLimit)*utf8.UTFMax/2+utf8.UTFMax)
+	head, err := io.ReadAll(io.NewSectionReader(output, 0, int64(half)))
+	if err != nil {
+		return "", false, err
+	}
+	tail, err := io.ReadAll(io.NewSectionReader(output, info.Size()-int64(half), int64(half)))
+	if err != nil {
+		return "", false, err
+	}
+	headChars := []rune(strings.ToValidUTF8(string(head), "�"))
+	tailChars := []rune(strings.ToValidUTF8(string(tail), "�"))
+	keep := max(1, maxChars/2)
+	marker := fmt.Sprintf("\n... [output truncated; full output saved to %s] ...\n", output.Name())
+	return string(headChars[:min(keep, len(headChars))]) + marker + string(tailChars[max(0, len(tailChars)-keep):]), true, nil
+}
+
+func formatBashResult(res bashResult) string {
 	var b strings.Builder
 	if res.Output != "" {
 		b.WriteString(res.Output)
@@ -139,81 +137,31 @@ func formatBashResult(res bashResult, notes []string, statusLine string) string 
 		fmt.Fprintf(&b, "[timed out after %ds; process group killed]\n", res.TimeoutS)
 	}
 	fmt.Fprintf(&b, "[exit code: %d]", res.ExitCode)
-	for _, note := range notes {
-		if strings.TrimSpace(note) != "" {
-			b.WriteByte('\n')
-			b.WriteString(note)
-		}
-	}
-	if strings.TrimSpace(statusLine) != "" {
-		b.WriteByte('\n')
-		b.WriteString(statusLine)
-	}
 	return b.String()
 }
 
-func saveFullOutput(sessionDir string, turn, callSeq int, raw string) string {
-	if strings.TrimSpace(sessionDir) == "" {
-		return ""
-	}
-	dir := filepath.Join(sessionDir, logDirname, outputsDirname)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return ""
-	}
-	name := fmt.Sprintf("turn_%04d_call_%02d.txt", turn, callSeq)
-	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
-		return ""
-	}
-	return path
-}
-
-// middleTruncate keeps head and tail halves around a clear omission marker,
-// matching Freehand's tool_output_max_chars middle-truncation behavior.
+// middleTruncate keeps whole characters from both ends of the output.
 func middleTruncate(s string, maxChars int, savedPath string) string {
-	if maxChars <= 0 || len(s) <= maxChars {
+	if maxChars <= 0 || utf8.RuneCountInString(s) <= maxChars {
 		return s
 	}
-	half := maxChars / 2
-	if half < 1 {
-		half = 1
-	}
-	omitted := len(s) - 2*half
-	var marker string
-	if savedPath != "" {
-		marker = fmt.Sprintf("\n... [%d chars omitted; full output saved to %s] ...\n", omitted, savedPath)
-	} else {
-		marker = fmt.Sprintf("\n... [%d chars omitted] ...\n", omitted)
-	}
-	return s[:half] + marker + s[len(s)-half:]
+	runes := []rune(s)
+	head := (maxChars + 1) / 2
+	tail := maxChars / 2
+	marker := fmt.Sprintf("\n... [%d chars omitted; full output saved to %s] ...\n", len(runes)-maxChars, savedPath)
+	return string(runes[:head]) + marker + string(runes[len(runes)-tail:])
 }
 
-// parseTimeoutParam parses an optional timeout_s argument (int, float64, json.Number, or numeric string).
 func parseTimeoutParam(v any, defaultVal int) (int, error) {
 	if v == nil {
 		return defaultVal, nil
 	}
-	switch n := v.(type) {
-	case int:
-		return clampTimeoutS(n, defaultVal), nil
-	case int64:
-		return clampTimeoutS(int(n), defaultVal), nil
-	case float64:
-		if n != float64(int(n)) && n < 1 {
-			return 0, fmt.Errorf("bash: timeout_s must be at least 1 second")
-		}
-		return clampTimeoutS(int(n), defaultVal), nil
-	case string:
-		s := strings.TrimSpace(n)
-		if s == "" {
-			return defaultVal, nil
-		}
-		parsed, err := strconv.Atoi(s)
-		if err != nil {
-			return 0, fmt.Errorf("bash: timeout_s must be an integer number of seconds")
-		}
-		return clampTimeoutS(parsed, defaultVal), nil
-	default:
-		return 0, fmt.Errorf("bash: timeout_s must be an integer number of seconds")
+	number, err := strconv.ParseFloat(fmt.Sprint(v), 64)
+	if err != nil {
+		return 0, fmt.Errorf("bash: timeout_s must be a number of seconds")
 	}
+	if number < minBashTimeoutS || number > maxBashTimeoutS || number != number {
+		return 0, fmt.Errorf("bash: timeout_s must be between %d and %d seconds", minBashTimeoutS, maxBashTimeoutS)
+	}
+	return int(number), nil
 }

@@ -3,17 +3,17 @@
 package freehand
 
 import (
+	"path/filepath"
 	"time"
 
 	sdk "github.com/MichaelKinsy/PiG/extensions/sdk"
 )
 
-// NewForTest builds the freehand extension with injectable environment, clock,
-// and session directory for deterministic unit and wire-level tests.
-func NewForTest(getenv func(string) string, now func() time.Time, sessionDir string) *sdk.Extension {
+// NewForTest keeps scratch files and config inside the test's own directory.
+func NewForTest(now func() time.Time, root string) *sdk.Extension {
 	return newExtension(options{
-		getenv:     getenv,
-		now:        now,
-		sessionDir: sessionDir,
+		now:         now,
+		scratchRoot: root,
+		configPath:  filepath.Join(root, "config.json"),
 	})
 }

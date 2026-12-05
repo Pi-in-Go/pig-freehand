@@ -1,7 +1,6 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # End-to-end verifier for pig-freehand.
-# Validates the Package and staged Piglet with the real `pig` CLI and runs
-# the 4-turn real-PiG fixture test (`go test -tags=e2e`).
+# Validates the Package and Piglet with the system `pig` and runs the Go tests.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,27 +13,33 @@ for bin in pig go jq; do
   fi
 done
 
+TMP_BASE="${XDG_CACHE_HOME:-$HOME/.cache}/pig-freehand"
+mkdir -p "$TMP_BASE"
+TEST_DIR="$(mktemp -d "$TMP_BASE/verify.XXXXXX")"
+trap 'rm -rf "$TEST_DIR"' EXIT
+
+export TMPDIR="$TEST_DIR"
+export GOTMPDIR="$TEST_DIR"
+export PIG_HOME="$TEST_DIR/pig"
+export PIG_CODING_AGENT_DIR="$PIG_HOME/agent"
+export PI_OFFLINE=1
+
 echo "=== 1. Validate component Package ==="
 pig package validate "$REPO_ROOT/components/freehand"
 
-TMP_BASE="${GOTMPDIR:-${TMPDIR:-/tmp}}"
-mkdir -p "$TMP_BASE"
-STAGE_DIR="$(mktemp -d "$TMP_BASE/pig-freehand-stage.XXXXXX")"
-trap 'rm -rf "$STAGE_DIR"' EXIT
+echo "=== 2. Validate Piglet ==="
+pig piglet validate "$REPO_ROOT/piglet.yaml"
 
-echo "=== 2. Stage and validate Piglet ==="
-mkdir -p "$STAGE_DIR/packages"
-cp -R "$REPO_ROOT/components/freehand" "$STAGE_DIR/packages/freehand"
-sed 's|local:../../components/freehand|local:./packages/freehand|' \
-  "$REPO_ROOT/piglets/pig-freehand/piglet.yaml" > "$STAGE_DIR/piglet.yaml"
+echo "=== 3. Run Go tests against the installed PiG SDK ==="
+SDK_DIR="$(pig reload --sdk-path)"
+cp "$EXT_DIR/go.mod" "$TEST_DIR/freehand.mod"
 
-pig piglet validate "$STAGE_DIR/piglet.yaml"
-
-echo "=== 3. Run real-PiG end-to-end fixture test ==="
 (
   cd "$EXT_DIR"
-  PIG_FREEHAND_STAGE_PIGLET="$STAGE_DIR/piglet.yaml" \
-    go test -tags=e2e -v -run TestRealPiGEndToEnd .
+  go mod edit -modfile="$TEST_DIR/freehand.mod" \
+    -replace="github.com/MichaelKinsy/PiG/extensions/sdk=$SDK_DIR"
+  GOWORK=off PIG_FREEHAND_TEST_PIGLET="$REPO_ROOT/piglet.yaml" \
+    go test -modfile="$TEST_DIR/freehand.mod" -race -tags=e2e -count=1 -v ./...
 )
 
 echo "PASS: All pig-freehand end-to-end checks succeeded."

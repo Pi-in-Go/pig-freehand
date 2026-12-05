@@ -6,13 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"path/filepath"
 	"strings"
 	"time"
 )
 
-// meterState tracks per-session resource metrics reported in Freehand's status footer
-// and persisted to <session_dir>/.state/meta.json.
+// meterState tracks resource metrics saved in the stock PiG session.
 type meterState struct {
 	Turn              int       `json:"turn"`
 	LastContextTokens int       `json:"last_context_tokens"`
@@ -136,8 +134,9 @@ func (m *meterState) RecordMessageUsage(msg map[string]any, model string, pricin
 	m.CacheWriteTokens += cacheWrite
 	m.OutputTokens += outTok
 
-	// Prefer provider/host-reported cost when present; otherwise compute from pricing table.
-	if costObj, ok := usage["cost"].(map[string]any); ok {
+	// A session's explicit rate takes priority. Otherwise use PiG's reported
+	// cost when available and fall back to the built-in prices.
+	if costObj, ok := usage["cost"].(map[string]any); pricingOverride == nil && ok {
 		if total, ok := floatFromAny(costObj["total"]); ok && total >= 0 {
 			m.CostUSD += total
 			m.CostKnown = true
@@ -206,18 +205,6 @@ func (m meterState) StatusBar(now time.Time) string {
 		parts = append(parts, fmt.Sprintf("%.1fm", math.Max(0, now.Sub(m.StartedAt).Minutes())))
 	}
 	return strings.Join(parts, " · ")
-}
-
-func (m meterState) SaveMeta(sessionDir string) error {
-	if strings.TrimSpace(sessionDir) == "" {
-		return nil
-	}
-	path := filepath.Join(sessionDir, stateDirname, metaFilename)
-	raw, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(path, append(raw, '\n'))
 }
 
 func formatIntComma(n int64) string {

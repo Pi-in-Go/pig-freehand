@@ -10,21 +10,17 @@ import (
 )
 
 const (
-	// EnvSessionDir overrides the Freehand session directory (default: <cwd>/.freehand).
+	// EnvSessionDir supplies Bash with the scratch directory of this session.
 	EnvSessionDir = "FREEHAND_SESSION"
 
-	defaultBashTimeoutS    = 120
-	minBashTimeoutS        = 1
-	maxBashTimeoutS        = 86400
-	defaultMaxOutputChars  = 40000
-	defaultStatusLineOn    = true
-	transcriptFilename     = "transcript.json"
-	configFilename         = "config.json"
-	stateDirname           = ".state"
-	logDirname             = "log"
-	outputsDirname         = "outputs"
-	lastGoodTranscriptName = "transcript.last_good.json"
-	metaFilename           = "meta.json"
+	defaultBashTimeoutS   = 120
+	minBashTimeoutS       = 1
+	maxBashTimeoutS       = 86400
+	defaultMaxOutputChars = 40000
+	defaultStatusLineOn   = true
+	transcriptFilename    = "transcript.json"
+	logDirname            = "log"
+	outputsDirname        = "outputs"
 )
 
 // PricingPerToken specifies USD per single token for cost reporting.
@@ -35,7 +31,7 @@ type PricingPerToken struct {
 	Output      float64 `json:"output"`
 }
 
-// Config holds runtime settings loaded from <session_dir>/config.json.
+// Config holds runtime settings loaded from PiG's freehand.json.
 type Config struct {
 	Workdir            string           `json:"workdir,omitempty"`
 	BashTimeoutS       int              `json:"bash_timeout_s,omitempty"`
@@ -91,41 +87,30 @@ func clampTimeoutS(v, fallback int) int {
 	return v
 }
 
-// resolveSessionDir determines the Freehand session directory.
-// Precedence: explicit override -> $FREEHAND_SESSION -> <cwd>/.freehand.
-func resolveSessionDir(explicit, cwd string, getenv func(string) string) string {
-	if s := strings.TrimSpace(explicit); s != "" {
-		return s
+func resolveWorkPath(cwd, path string) string {
+	if filepath.IsAbs(path) {
+		return path
 	}
-	if getenv != nil {
-		if s := strings.TrimSpace(getenv(EnvSessionDir)); s != "" {
-			return s
-		}
-	}
-	if strings.TrimSpace(cwd) == "" {
-		return ".freehand"
-	}
-	return filepath.Join(cwd, ".freehand")
+	return filepath.Join(cwd, path)
 }
 
-// loadConfig reads <sessionDir>/config.json if present, overlaying defaults.
+// loadConfig reads the optional Freehand configuration over its defaults.
 // Returns the merged config and an optional warning note if config.json was invalid.
-func loadConfig(sessionDir, cwd string) (Config, string) {
+func loadConfig(path, cwd string) (Config, string) {
 	cfg := DefaultConfig(cwd)
-	path := filepath.Join(sessionDir, configFilename)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return cfg, ""
 		}
-		return cfg, "[harness] config.json could not be read (" + err.Error() + "); using default settings."
+		return cfg, "[harness] freehand.json could not be read (" + err.Error() + "). Using default settings."
 	}
 	var disk Config
 	if err := json.Unmarshal(raw, &disk); err != nil {
-		return cfg, "[harness] config.json is not valid JSON (" + err.Error() + "); using default settings."
+		return cfg, "[harness] freehand.json is not valid JSON (" + err.Error() + "). Using default settings."
 	}
 	if strings.TrimSpace(disk.Workdir) != "" {
-		cfg.Workdir = disk.Workdir
+		cfg.Workdir = resolveWorkPath(cwd, disk.Workdir)
 	}
 	if disk.BashTimeoutS > 0 {
 		cfg.BashTimeoutS = clampTimeoutS(disk.BashTimeoutS, defaultBashTimeoutS)

@@ -4,9 +4,11 @@ Pure-Go [PiG](https://github.com/MichaelKinsy/PiG) extension implementing the **
 
 ## What it does
 
-- **A1 (Strategy):** Replaces PiG's default system prompt on `before_agent_start` with Freehand's verbatim ~200-word runtime description (`{transcript_path}` and provider-specific `{image_part}` resolved dynamically), with no workflow rules or runtime reminders.
-- **A2 (Execution):** Registers a single `bash(command, timeout_s?)` primitive (`bash -lc`, model-controlled timeout in `[1, 86400]` seconds, default `120`, process-group termination on timeout, middle-truncation with full output saved to `<session>/log/outputs/`) and restricts active tools to `["bash"]` on `session_start`.
-- **A3 (Memory & Meter):** Cancels automatic threshold compaction (`session_before_compact`), exposes the active conversation history as an editable `<session>/transcript.json` file (with SHA-256 change detection, tail preservation, native image block support, and automatic rollback to `.state/transcript.last_good.json` on malformed JSON), and appends Freehand's one-line `[harness]` resource meter to every tool result alongside a compact live status bar.
+- **A1 (Strategy):** Uses FreeHand's short runtime description on `before_agent_start` and fills in the active transcript path and PiG image syntax.
+- **A2 (Execution):** Exposes one `bash(command, description, timeout_s?)` tool. Commands in the same response run in order. Bash defaults to 120 seconds, accepts 1 to 86,400 seconds per call, and stops when PiG cancels the tool. Full shell output is available under `$FREEHAND_SESSION/log/outputs/` until the session closes.
+- **A3 (Memory and meter):** Cancels PiG's automatic compaction and checks the temporary `transcript.json` for edits. Malformed edits restore the previous working context. When the provider rejects an edit with a recognized validation error, Freehand restores the last accepted context and retries through PiG. Accepted edits and meter messages are saved through the PiG SDK in the native session file.
+
+The transcript uses PiG message objects under `items`. To add a PNG, place a block like `{"type":"image","mimeType":"image/png","data":"BASE64"}` in a user message's `content` array. PiG encodes it for the selected provider.
 
 ## Slash commands
 
@@ -16,11 +18,15 @@ Pure-Go [PiG](https://github.com/MichaelKinsy/PiG) extension implementing the **
 
 ## Configuration
 
-Set `FREEHAND_SESSION` to choose the session directory (defaults to `<cwd>/.freehand`). Optional `<session>/config.json` keys:
+Freehand creates a private scratch directory in the user's cache when a session starts and recreates it from the active PiG branch on resume. It removes the directory on normal shutdown or session switch. The `/freehand transcript` command reports the active path. PiG's `--no-session` option keeps the conversation and extension entries in memory.
+
+Set options in `freehand.json` under PiG's configuration root, ordinarily `~/.pig`.
+
+The configuration accepts these keys.
 
 - `workdir` (string) — working directory for `bash`
 - `bash_timeout_s` (int, default `120`, range `1..86400`) — default timeout when `timeout_s` is omitted
 - `tool_output_max_chars` (int, default `40000`) — middle-truncation threshold
-- `status_line` (bool, default `true`) — append the `[harness]` footer after every tool call
+- `status_line` (bool, default `true`) — add one `[harness]` message after each completed model turn
 - `context_window` (int) — explicit context window size for status-line display
 - `pricing_per_token` (object: `input`, `cached_input`, `cache_write`, `output`) — override built-in model list prices

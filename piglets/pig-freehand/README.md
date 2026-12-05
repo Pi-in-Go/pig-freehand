@@ -4,14 +4,20 @@ Fused [PiG](https://github.com/MichaelKinsy/PiG) Piglet implementing the **Freeh
 
 > *Give the model a shell, its own memory, and a meter—and let it decide everything else.*
 
-## Build & Run with PiG
+## Build or install with PiG
+
+To build a fused binary for your platform, run these commands from the repository root. If PiG reports that source is unavailable, set `PIG_SOURCE_ROOT` to the Git checkout for your installed PiG version.
 
 ```bash
-# Build a standalone fused Piglet binary
-pig piglet build ./piglets/pig-freehand
+devenv shell
+pig piglet build ./piglet.yaml --format binary --out ./dist/pig-freehand \
+    --targets "$(go env GOOS)/$(go env GOARCH)"
+```
 
-# Or install the standalone component Package into an existing PiG setup
+To install the standalone component package into your PiG setup, run this command from the repository root.
+
+```bash
 pig install ./components/freehand
 ```
 
-See the [repository README](../../README.md) and [component README](../../components/freehand/README.md) for architecture, configuration, and test instructions.
+See the [repository README](../../README.md) for source invocation and verification, and the [component README](../../components/freehand/README.md) for configuration.

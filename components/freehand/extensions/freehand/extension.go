@@ -9,16 +9,17 @@
 //   - Execution (A2): exposes a single bash(command, timeout_s?) primitive with
 //     model-controlled timeouts (1..86400s), deactivating PiG's default file tools.
 //   - Memory (A3): disables threshold auto-compaction, exposes the active
-//     conversation history as an editable transcript.json file (supporting native
-//     image blocks and automatic rollback on malformed edits), and appends a
+//     conversation history as an editable transcript.json file with PiG image
+//     blocks and automatic rollback, and appends a
 //     one-line [harness] resource meter after every turn.
 package freehand
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/user"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,23 +31,17 @@ const statusKey = "freehand"
 
 // options allows deterministic dependency injection in unit tests.
 type options struct {
-	getenv     func(string) string
-	now        func() time.Time
-	sessionDir string
+	now         func() time.Time
+	scratchRoot string
+	configPath  string
 }
 
 // Extension is the conventional PiG Go extension factory.
 func Extension() *sdk.Extension {
-	return newExtension(options{
-		getenv: os.Getenv,
-		now:    time.Now,
-	})
+	return newExtension(options{now: time.Now})
 }
 
 func newExtension(opts options) *sdk.Extension {
-	if opts.getenv == nil {
-		opts.getenv = os.Getenv
-	}
 	if opts.now == nil {
 		opts.now = time.Now
 	}
@@ -69,22 +64,66 @@ type runtimeState struct {
 	mu           sync.Mutex
 	cwd          string
 	sessionDir   string
+	sessionErr   error
+	configPath   string
 	cfg          Config
 	transcript   *transcriptManager
 	meter        meterState
 	pendingNotes []string
 	callSeq      int
 	modelName    string
-	providerName string
+	retryNote    string
+	responseCode int
 }
 
-func (s *runtimeState) initSessionLocked(cwd string) {
-	s.cwd = cwd
-	s.sessionDir = resolveSessionDir(s.opts.sessionDir, cwd, s.opts.getenv)
-	cfg, warn := loadConfig(s.sessionDir, cwd)
+func (s *runtimeState) startSession(ctx sdk.Context) error {
+	stock, err := readStockSession(ctx)
+	if err != nil {
+		return err
+	}
+	configPath := s.opts.configPath
+	if configPath == "" {
+		home, err := ctx.ConfigHome()
+		if err != nil {
+			return err
+		}
+		configPath = filepath.Join(home, "freehand.json")
+	}
+	root := s.opts.scratchRoot
+	if root == "" {
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return err
+		}
+		root = filepath.Join(cache, "pig-freehand")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.removeScratch(); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp(root, "session-")
+	if err != nil {
+		return err
+	}
+	s.sessionDir = dir
+	s.transcript = &transcriptManager{path: filepath.Join(dir, transcriptFilename)}
+	if err := s.transcript.save(stock.transcript); err != nil {
+		_ = s.removeScratch()
+		return err
+	}
+	s.cwd = ctx.Cwd()
+	s.configPath = configPath
+	cfg, warn := loadConfig(configPath, s.cwd)
 	s.cfg = cfg
-	s.transcript = newTranscriptManager(s.sessionDir)
-	s.meter = newMeterState(s.opts.now())
+	s.meter = stock.meter
+	if s.meter.StartedAt.IsZero() {
+		s.meter = newMeterState(s.opts.now())
+	}
 	if cfg.ContextWindow > 0 {
 		s.meter.ContextWindow = cfg.ContextWindow
 	}
@@ -93,21 +132,30 @@ func (s *runtimeState) initSessionLocked(cwd string) {
 		s.pendingNotes = append(s.pendingNotes, warn)
 	}
 	s.callSeq = 0
+	s.retryNote = ""
+	s.responseCode = 0
+	return nil
 }
 
-func (s *runtimeState) ensureInitializedLocked(cwd string) {
+func (s *runtimeState) removeScratch() error {
+	if s.sessionDir != "" {
+		if err := os.RemoveAll(s.sessionDir); err != nil {
+			return err
+		}
+	}
+	s.sessionDir = ""
+	s.transcript = nil
+	return nil
+}
+
+func (s *runtimeState) requireSession() error {
+	if s.sessionErr != nil {
+		return s.sessionErr
+	}
 	if s.transcript == nil {
-		s.initSessionLocked(cwd)
+		return fmt.Errorf("Freehand session is not active")
 	}
-}
-
-func (s *runtimeState) drainNotesLocked() []string {
-	if len(s.pendingNotes) == 0 {
-		return nil
-	}
-	out := append([]string(nil), s.pendingNotes...)
-	s.pendingNotes = nil
-	return out
+	return nil
 }
 
 func currentUsername() string {
@@ -126,9 +174,10 @@ func (s *runtimeState) registerTools(ext *sdk.Extension) {
 	)
 
 	ext.RegisterTool(sdk.ToolDefinition{
-		Name:        "bash",
-		Label:       "bash",
-		Description: desc,
+		Name:          "bash",
+		Label:         "bash",
+		Description:   desc,
+		ExecutionMode: "sequential",
 		Parameters: sdk.Schema{
 			"type": "object",
 			"properties": map[string]any{
@@ -140,8 +189,12 @@ func (s *runtimeState) registerTools(ext *sdk.Extension) {
 					"type":        "integer",
 					"description": "Seconds before the command process group is killed (default 120, range 1-86400).",
 				},
+				"description": map[string]any{
+					"type":        "string",
+					"description": "Briefly describe what the command does, in the user's language.",
+				},
 			},
-			"required":             []string{"command"},
+			"required":             []string{"command", "description"},
 			"additionalProperties": false,
 		},
 		Execute: func(ctx sdk.Context, params map[string]any) (any, error) {
@@ -154,7 +207,10 @@ func (s *runtimeState) registerTools(ext *sdk.Extension) {
 			}
 
 			s.mu.Lock()
-			s.ensureInitializedLocked(ctx.Cwd())
+			if err := s.requireSession(); err != nil {
+				s.mu.Unlock()
+				return nil, err
+			}
 			workdir := s.cfg.Workdir
 			if strings.TrimSpace(workdir) == "" {
 				workdir = ctx.Cwd()
@@ -175,33 +231,10 @@ func (s *runtimeState) registerTools(ext *sdk.Extension) {
 				}, nil
 			}
 
-			// Refresh context usage from host before formatting status line if available.
-			if usage, uErr := ctx.GetContextUsage(); uErr == nil && usage != nil {
-				s.mu.Lock()
-				if usage.ContextWindow > 0 && s.cfg.ContextWindow == 0 {
-					s.meter.ContextWindow = usage.ContextWindow
-				}
-				if usage.Tokens != nil && *usage.Tokens > 0 {
-					s.meter.LastContextTokens = *usage.Tokens
-				}
-				s.mu.Unlock()
-			}
-
-			res := runBash(context.Background(), command, workdir, timeoutS, sessionDir, turn, callSeq, maxChars)
-
-			s.mu.Lock()
-			notes := s.drainNotesLocked()
-			var statusFooter string
-			if s.cfg.StatusLineEnabled() {
-				statusFooter = s.meter.StatusLine(s.opts.now())
-			}
-			bar := s.meter.StatusBar(s.opts.now())
-			s.mu.Unlock()
-
-			ctx.SetStatus(statusKey, bar)
+			res := runBash(ctx.Done(), command, workdir, timeoutS, sessionDir, turn, callSeq, maxChars)
 
 			return sdk.ToolResult{
-				Content: formatBashResult(res, notes, statusFooter),
+				Content: formatBashResult(res),
 				IsError: res.ExitCode != 0 || res.TimedOut,
 				Details: map[string]any{
 					"exitCode":    res.ExitCode,
@@ -219,41 +252,39 @@ func (s *runtimeState) registerTools(ext *sdk.Extension) {
 func (s *runtimeState) registerLifecycle(ext *sdk.Extension) {
 	// Session start: initialize session directory, restrict active tools to ONLY bash.
 	ext.OnEvent(sdk.EventSessionStart, func(ctx sdk.Context, _ map[string]any) (any, error) {
+		err := s.startSession(ctx)
 		s.mu.Lock()
-		s.initSessionLocked(ctx.Cwd())
+		s.sessionErr = err
 		s.modelName = ctx.Model()
-		s.providerName = ctx.ModelProvider()
 		bar := s.meter.StatusBar(s.opts.now())
 		s.mu.Unlock()
 
 		// Freehand A2: expose only the single bash primitive.
 		ctx.SetActiveTools([]string{"bash"})
 		ctx.SetStatus(statusKey, bar)
-		return nil, nil
+		return nil, err
 	})
 
-	// Session shutdown: persist meter metadata and clear status bar.
+	// PiG sends this on quit and when switching, forking, or reloading.
 	ext.OnEvent(sdk.EventSessionShutdown, func(ctx sdk.Context, _ map[string]any) (any, error) {
 		s.mu.Lock()
-		sessionDir := s.sessionDir
-		meter := s.meter
+		err := s.removeScratch()
 		s.mu.Unlock()
 
-		_ = meter.SaveMeta(sessionDir)
 		ctx.ClearStatus(statusKey)
-		return nil, nil
+		return nil, err
 	})
+	ext.OnEvent(sdk.EventSessionTree, s.restoreStockBranch)
 
 	// Freehand A3: disable threshold auto-compaction so the model manages its own memory.
 	ext.OnEvent(sdk.EventSessionBeforeCompact, func(_ sdk.Context, _ map[string]any) (any, error) {
 		return map[string]any{"cancel": true}, nil
 	})
 
-	// Track active model/provider changes so {image_part} and pricing stay accurate.
+	// Track active model changes for pricing.
 	ext.OnEvent(sdk.EventModelSelect, func(ctx sdk.Context, _ map[string]any) (any, error) {
 		s.mu.Lock()
 		s.modelName = ctx.Model()
-		s.providerName = ctx.ModelProvider()
 		s.mu.Unlock()
 		return nil, nil
 	})
@@ -261,18 +292,26 @@ func (s *runtimeState) registerLifecycle(ext *sdk.Extension) {
 	// Freehand A1: replace PiG's default system prompt with Freehand's verbatim ~200-word prompt.
 	ext.OnEvent(sdk.EventBeforeAgentStart, func(ctx sdk.Context, data map[string]any) (any, error) {
 		s.mu.Lock()
-		s.ensureInitializedLocked(ctx.Cwd())
+		if err := s.requireSession(); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
 		if m := ctx.Model(); m != "" {
 			s.modelName = m
 		}
-		if p := ctx.ModelProvider(); p != "" {
-			s.providerName = p
+		cfg, warn := loadConfig(s.configPath, s.cwd)
+		if warn == "" {
+			s.cfg = cfg
+			if cfg.ContextWindow > 0 {
+				s.meter.ContextWindow = cfg.ContextWindow
+			}
+		} else if !slices.Contains(s.pendingNotes, warn) {
+			s.pendingNotes = append(s.pendingNotes, warn)
 		}
-		transcriptPath := s.transcript.Path()
-		provider := s.providerName
+		transcriptPath := s.transcript.path
 		s.mu.Unlock()
 
-		prompt := RenderSystemPrompt(transcriptPath, provider)
+		prompt := RenderSystemPrompt(transcriptPath)
 
 		// Set customPrompt on systemPromptOptions when provided by PiG, and also return
 		// systemPrompt for hosts that read the direct BeforeAgentStartEventResult field.
@@ -289,7 +328,6 @@ func (s *runtimeState) registerLifecycle(ext *sdk.Extension) {
 	// Track turn index.
 	ext.OnEvent(sdk.EventTurnStart, func(ctx sdk.Context, _ map[string]any) (any, error) {
 		s.mu.Lock()
-		s.ensureInitializedLocked(ctx.Cwd())
 		s.meter.Turn++
 		bar := s.meter.StatusBar(s.opts.now())
 		s.mu.Unlock()
@@ -304,7 +342,6 @@ func (s *runtimeState) registerLifecycle(ext *sdk.Extension) {
 			return nil, nil
 		}
 		s.mu.Lock()
-		s.ensureInitializedLocked(ctx.Cwd())
 		model := s.modelName
 		if m, ok := msg["model"].(string); ok && m != "" {
 			model = m
@@ -317,57 +354,16 @@ func (s *runtimeState) registerLifecycle(ext *sdk.Extension) {
 		return nil, nil
 	})
 
-	// Freehand A3: sync transcript.json before every LLM call.
-	// If the model edited transcript.json via bash, adopt its edited message array;
-	// if malformed, roll back to last_good and queue a [harness] warning note.
-	ext.OnEvent(sdk.EventContext, func(ctx sdk.Context, data map[string]any) (any, error) {
-		messages, _ := data["messages"].([]any)
-
+	ext.OnEvent(sdk.EventContext, s.loadTranscriptContext)
+	ext.OnEvent(sdk.EventAfterProviderResponse, func(_ sdk.Context, event map[string]any) (any, error) {
+		status, _ := event["status"].(float64)
 		s.mu.Lock()
-		s.ensureInitializedLocked(ctx.Cwd())
-		turn := s.meter.Turn
-		prevTok := s.meter.LastContextTokens
-		tm := s.transcript
+		s.responseCode = int(status)
 		s.mu.Unlock()
-
-		adopted, replace, edited, note, err := tm.SyncFromDisk(messages, turn, prevTok)
-		if err != nil {
-			return nil, nil
-		}
-
-		s.mu.Lock()
-		if note != "" {
-			s.pendingNotes = append(s.pendingNotes, note)
-		}
-		if edited {
-			s.meter.ContextEdits = tm.editCount
-			if tm.lastEdit != nil && tm.lastEdit.EstTokens > 0 {
-				s.meter.LastContextTokens = tm.lastEdit.EstTokens
-			}
-		}
-		bar := s.meter.StatusBar(s.opts.now())
-		s.mu.Unlock()
-
-		ctx.SetStatus(statusKey, bar)
-
-		if replace {
-			return map[string]any{"messages": adopted}, nil
-		}
 		return nil, nil
 	})
-
-	// Persist meta.json after each turn completes.
-	ext.OnEvent(sdk.EventTurnEnd, func(ctx sdk.Context, _ map[string]any) (any, error) {
-		s.mu.Lock()
-		sessionDir := s.sessionDir
-		meter := s.meter
-		bar := meter.StatusBar(s.opts.now())
-		s.mu.Unlock()
-
-		_ = meter.SaveMeta(sessionDir)
-		ctx.SetStatus(statusKey, bar)
-		return nil, nil
-	})
+	ext.OnEvent(sdk.EventTurnEnd, s.finishTranscriptTurn)
+	ext.OnEvent(sdk.EventAgentBeforeSettle, s.retryRejectedTranscript)
 }
 
 func (s *runtimeState) registerCommands(ext *sdk.Extension) {
@@ -376,9 +372,12 @@ func (s *runtimeState) registerCommands(ext *sdk.Extension) {
 		Handler: func(ctx sdk.Context, args string) error {
 			sub := strings.ToLower(strings.TrimSpace(args))
 			s.mu.Lock()
-			s.ensureInitializedLocked(ctx.Cwd())
+			if err := s.requireSession(); err != nil {
+				s.mu.Unlock()
+				return err
+			}
 			sessionDir := s.sessionDir
-			transcriptPath := s.transcript.Path()
+			transcriptPath := s.transcript.path
 			cfg := s.cfg
 			meter := s.meter
 			now := s.opts.now()
@@ -404,7 +403,11 @@ func (s *runtimeState) registerCommands(ext *sdk.Extension) {
 					s.meter.ContextWindow = s.cfg.ContextWindow
 				}
 				bar := s.meter.StatusBar(s.opts.now())
+				meter := s.meter
 				s.mu.Unlock()
+				if err := ctx.AppendEntry(meterEntryType, meter); err != nil {
+					return err
+				}
 				ctx.SetStatus(statusKey, bar)
 				ctx.Notify("Freehand meter reset.", "info")
 			default:
