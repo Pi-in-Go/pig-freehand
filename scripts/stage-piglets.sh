@@ -55,6 +55,8 @@ stage_one() {
   fi
 }
 
+cp "$root/LICENSE" "$temporary/LICENSE"
+
 stage_one freehand-minimal
 stage_one freehand-enhanced
 

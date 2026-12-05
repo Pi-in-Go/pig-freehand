@@ -10,7 +10,21 @@
       "name": "FreeHand",
       "repository": "https://github.com/microsoft/FreeHand",
       "paper": "https://arxiv.org/abs/2612.02442",
-      "license": "MIT"
+      "license": "MIT",
+      "authors": [
+        "Zezi Zeng",
+        "Yuke Zhao",
+        "Muzhao Tian",
+        "Yifan Yang",
+        "Qi Dai",
+        "Bei Liu",
+        "Kai Qiu",
+        "Bohan Zhuang",
+        "Jihua Zhu",
+        "Chong Luo"
+      ],
+      "revision": "a60d2bf0c0f1d26d81b2767942be0ee86b394fa9",
+      "path": "src/freehand/prompt.md"
     }
   ]
 }

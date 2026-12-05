@@ -1,6 +1,8 @@
 {
   "origin": "port",
-  "authors": ["Pi-in-Go Contributors"],
+  "authors": [
+    "Pi-in-Go Contributors"
+  ],
   "license": "MIT",
   "licenseFile": "LICENSE",
   "upstreams": [
@@ -20,7 +22,9 @@
         "Bohan Zhuang",
         "Jihua Zhu",
         "Chong Luo"
-      ]
+      ],
+      "revision": "a60d2bf0c0f1d26d81b2767942be0ee86b394fa9",
+      "path": "src/freehand/prompt.md"
     }
   ]
 }

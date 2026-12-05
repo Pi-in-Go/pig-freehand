@@ -17,7 +17,7 @@
     "url": "git+https://github.com/Pi-in-Go/pig-freehand.git",
     "directory": "components/freehand"
   },
-  "homepage": "https://github.com/Pi-in-Go/pig-freehand/tree/main/components/freehand#readme",
+  "homepage": "https://github.com/Pi-in-Go/pig-freehand/tree/master/components/freehand#readme",
   "bugs": {
     "url": "https://github.com/Pi-in-Go/pig-freehand/issues"
   },

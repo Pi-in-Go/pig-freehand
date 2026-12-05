@@ -58,7 +58,7 @@ pig-freehand/
 
 ## Verify and run with devenv
 
-From the repository root, run the checks with `devenv test`. The environment provides the development tools and uses your installed `pig` from `PATH`. The checks were verified with PiG 0.9.0.
+From the repository root, run the checks with `devenv test`. The environment provides the development tools and uses your installed `pig` from `PATH`. The checks were last run with PiG 1.7.0. The extension module still requires the SDK at v0.9.0.
 
 The checks validate the package, stage both Piglets, validate those copies, then run the colocated unit and SDK wire tests with the SDK staged by PiG. The end-to-end suite runs separately in the extension's `e2e` package. Both suites use Go's race detector. The end-to-end suite uses local mock model and MCP servers and needs no provider credentials. It covers both variants, native skills and MCP exposure, context edits, and resume.
 
@@ -82,5 +82,5 @@ For package installation and fused binary builds, see the [freehand-minimal](pig
 
 ## Credits
 
-- **Freehand**: Zezi Zeng, Yuke Zhao, Muzhao Tian, Yifan Yang, Qi Dai, Bei Liu, Kai Qiu, Bohan Zhuang, Jihua Zhu, Chong Luo — Microsoft Research ([arXiv:2612.02442](https://arxiv.org/abs/2612.02442), [github.com/microsoft/FreeHand](https://github.com/microsoft/FreeHand), MIT License).
+- **Freehand**: Zezi Zeng, Yuke Zhao, Muzhao Tian, Yifan Yang, Qi Dai, Bei Liu, Kai Qiu, Bohan Zhuang, Jihua Zhu, Chong Luo — Microsoft Research ([arXiv:2612.02442](https://arxiv.org/abs/2612.02442), [github.com/microsoft/FreeHand](https://github.com/microsoft/FreeHand) revision `a60d2bf`, MIT License).
 - **PiG (Pi in Go)**: [github.com/MichaelKinsy/PiG](https://github.com/MichaelKinsy/PiG) & [github.com/Pi-in-Go](https://github.com/Pi-in-Go) (MIT License).
