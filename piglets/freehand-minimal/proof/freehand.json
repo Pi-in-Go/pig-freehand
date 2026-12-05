@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "name": "freehand-minimal-dogfood",
+  "agent": "freehand-minimal",
+  "binary": "freehand-minimal",
+  "portMapFile": "portmap.json",
+  "protocol": "openai",
+  "model": {
+    "provider": "porter",
+    "id": "porter-1",
+    "name": "Porter 1",
+    "apiKey": "porter-test-key",
+    "reasoning": false,
+    "contextWindow": 128000,
+    "maxTokens": 4096
+  },
+  "scenarios": [
+    {
+      "id": "freehand-minimal-bash-and-transcript",
+      "description": "Exposes only the single bash primitive, injects the minimal FreeHand system prompt referencing transcript.json, runs bash in the workspace, and completes cleanly.",
+      "workspaceFiles": {
+        "hello.txt": "hello from freehand-minimal\n"
+      },
+      "prompt": "Use bash to read hello.txt and report its contents.",
+      "turns": [
+        {
+          "toolCalls": [
+            {
+              "id": "fh_bash_1",
+              "name": "bash",
+              "arguments": {
+                "description": "Read hello.txt",
+                "command": "cat hello.txt"
+              }
+            }
+          ]
+        },
+        {
+          "text": "FREEHAND_OK: hello from freehand-minimal"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "toolsPresent": [
+          "bash"
+        ],
+        "toolsAbsent": [
+          "read",
+          "write",
+          "edit",
+          "find",
+          "grep",
+          "ls"
+        ],
+        "requestBodyContains": [
+          "transcript.json"
+        ],
+        "toolResultContains": {
+          "bash": "hello from freehand-minimal"
+        },
+        "finalTextContains": [
+          "FREEHAND_OK"
+        ],
+        "requireZeroNet": true,
+        "requireZeroLeaks": true
+      }
+    }
+  ]
+}

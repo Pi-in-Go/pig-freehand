@@ -3,6 +3,7 @@
 package freehand
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,35 +59,46 @@ func (b bashCommand) run(cancelled <-chan struct{}) bashResult {
 	}
 	defer output.Close()
 
-	cmd := exec.Command("bash", "-lc", b.command)
+	cmdCtx, cancel := context.WithTimeout(context.Background(), time.Duration(b.timeoutS)*time.Second)
+	defer cancel()
+	cancelDone := make(chan struct{})
+	defer close(cancelDone)
+	go func() {
+		select {
+		case <-cancelled:
+			cancel()
+		case <-cancelDone:
+		}
+	}()
+
+	cmd := exec.CommandContext(cmdCtx, "bash", "-lc", b.command)
 	cmd.Dir = b.workdir
 	cmd.Env = append(cmd.Environ(), sessionDirEnv+"="+b.sessionDir)
 	cmd.Stdout, cmd.Stderr = output, output
 	configureProcessGroup(cmd)
+	cmd.Cancel = func() error {
+		killProcessGroup(cmd)
+		return nil
+	}
 	if err := cmd.Start(); err != nil {
 		result.Output = fmt.Sprintf("failed to start bash: %v", err)
 		return result
 	}
 
-	wait := make(chan error, 1)
-	go func() { wait <- cmd.Wait() }()
-	timer := time.NewTimer(time.Duration(b.timeoutS) * time.Second)
-	defer timer.Stop()
+	waitErr := cmd.Wait()
 	select {
-	case err := <-wait:
-		result.ExitCode = cmd.ProcessState.ExitCode()
-		if err != nil && result.ExitCode == -1 {
-			result.Output = err.Error()
-		}
-	case <-timer.C:
-		killProcessGroup(cmd)
-		<-wait
-		result.TimedOut = true
-		result.ExitCode = 124
 	case <-cancelled:
-		killProcessGroup(cmd)
-		<-wait
 		result.ExitCode = 130
+	default:
+		if errors.Is(cmdCtx.Err(), context.DeadlineExceeded) {
+			result.TimedOut = true
+			result.ExitCode = 124
+		} else {
+			result.ExitCode = cmd.ProcessState.ExitCode()
+			if waitErr != nil && result.ExitCode == -1 {
+				result.Output = waitErr.Error()
+			}
+		}
 	}
 	result.Duration = time.Since(start)
 	result.SavedOutput = output.Name()

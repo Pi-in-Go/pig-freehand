@@ -1,0 +1,253 @@
+{
+  "schemaVersion": 1,
+  "agent": "freehand-minimal",
+  "inventoryFile": "inventory.json",
+  "entries": [
+    {
+      "id": "tool:bash",
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "components/freehand/extensions/freehand/pig_bash.go",
+          "symbol": "executeBash"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/bash.go",
+          "symbol": "run"
+        }
+      ],
+      "proofCases": [
+        "e2e/freehand-minimal-bash-and-transcript"
+      ],
+      "unitTests": [
+        {
+          "file": "components/freehand/extensions/freehand/extension_test.go",
+          "symbol": "TestRegistrationSingleBashToolAndHandlers"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/extension_test.go",
+          "symbol": "TestBashToolExecutionTimeoutAndStatusFooter"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/extension_test.go",
+          "symbol": "TestBashRejectsMalformedArgumentsBeforeRunning"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/bash_test.go",
+          "symbol": "TestBashOutputPreviewKeepsOddCharacterBudget"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/bash_test.go",
+          "symbol": "TestBashTimeoutRejectsFractionalSeconds"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/bash_test.go",
+          "symbol": "TestBashRunCancelsRunningShell"
+        }
+      ]
+    },
+    {
+      "id": "cmd:freehand",
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "components/freehand/extensions/freehand/extension.go",
+          "symbol": "registerCommands"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "components/freehand/extensions/freehand/extension_test.go",
+          "symbol": "TestFreehandSlashCommand"
+        }
+      ]
+    },
+    {
+      "id": "prompt:system_prompt",
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "components/freehand/extensions/freehand/prompt.go",
+          "symbol": "renderSystemPrompt"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/extension.go",
+          "symbol": "prepareSystemPrompt"
+        }
+      ],
+      "proofCases": [
+        "e2e/freehand-minimal-bash-and-transcript"
+      ],
+      "unitTests": [
+        {
+          "file": "components/freehand/extensions/freehand/extension_test.go",
+          "symbol": "TestSystemPromptVerbatimAndCompactionCancelled"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/extension_test.go",
+          "symbol": "TestEnhancedPreservesNativePromptInputsAndToolSelection"
+        }
+      ]
+    },
+    {
+      "id": "memory:editable_transcript",
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "components/freehand/extensions/freehand/transcript.go",
+          "symbol": "sync"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/transcript.go",
+          "symbol": "parseTranscriptJSON"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "components/freehand/extensions/freehand/extension_test.go",
+          "symbol": "TestTranscriptSelfManagementAdoptAndRollback"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/extension_test.go",
+          "symbol": "TestTranscriptPrunePersistsAcrossSubsequentTurns"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/extension_test.go",
+          "symbol": "TestMalformedPiGEventsLeaveTranscriptIntact"
+        }
+      ]
+    },
+    {
+      "id": "memory:stock_session_projection",
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "components/freehand/extensions/freehand/pig_session.go",
+          "symbol": "readStockSession"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "components/freehand/extensions/freehand/stock_session_test.go",
+          "symbol": "TestProjectionReferencesStockMessagesAndKeepsEditsInOrder"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/stock_session_test.go",
+          "symbol": "TestRejectedEditKeepsNewStockMessages"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/stock_session_test.go",
+          "symbol": "TestStockProjectionKeepsOpenMessagePayloads"
+        }
+      ]
+    },
+    {
+      "id": "config:freehand_json",
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "components/freehand/extensions/freehand/config.go",
+          "symbol": "loadConfig"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "components/freehand/extensions/freehand/extension_test.go",
+          "symbol": "TestConfigOverridesAndOutputTruncation"
+        }
+      ]
+    },
+    {
+      "id": "ui:resource_meter",
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "components/freehand/extensions/freehand/meter.go",
+          "symbol": "statusLine"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/meter.go",
+          "symbol": "recordMessageUsage"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "components/freehand/extensions/freehand/extension_test.go",
+          "symbol": "TestBashToolExecutionTimeoutAndStatusFooter"
+        }
+      ]
+    },
+    {
+      "id": "ui:footer_context_comparison",
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "components/freehand/extensions/freehand/footer.go",
+          "symbol": "formatFooter"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/footer.go",
+          "symbol": "footerContext"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "components/freehand/extensions/freehand/footer_test.go",
+          "symbol": "TestFooterKeepsBothEstimatesInNarrowTerminal"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/footer_test.go",
+          "symbol": "TestFooterRestoresStockDetails"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/footer_test.go",
+          "symbol": "TestFooterLedgerCountsNativeUsageAcrossSessionEntries"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/footer_test.go",
+          "symbol": "TestContextEstimatorIncludesImagesAndCommonSystemOverhead"
+        }
+      ]
+    },
+    {
+      "id": "ui:bash_call_renderer",
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "components/freehand/extensions/freehand/bash_render.go",
+          "symbol": "renderBashCall"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "components/freehand/extensions/freehand/bash_render_test.go",
+          "symbol": "TestBashCallDescriptionAndExpansion"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/bash_render_test.go",
+          "symbol": "TestBashCallFallbackAndTerminalSafety"
+        },
+        {
+          "file": "components/freehand/extensions/freehand/extension_test.go",
+          "symbol": "TestBashCallRendererOverSDKWire"
+        }
+      ]
+    },
+    {
+      "id": "lifecycle:compaction_cancellation",
+      "status": "PORTED",
+      "code": [
+        {
+          "file": "components/freehand/extensions/freehand/pig_events.go",
+          "symbol": "registerCompactionCancellation"
+        }
+      ],
+      "unitTests": [
+        {
+          "file": "components/freehand/extensions/freehand/extension_test.go",
+          "symbol": "TestSystemPromptVerbatimAndCompactionCancelled"
+        }
+      ]
+    }
+  ]
+}

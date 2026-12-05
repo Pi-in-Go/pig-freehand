@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "upstream": {
+    "name": "FreeHand",
+    "version": "0.1.1",
+    "repoUrl": "https://github.com/microsoft/FreeHand",
+    "commit": "a60d2bf0c0f1d26d81b2767942be0ee86b394fa9",
+    "extractedAt": "2026-12-05",
+    "extractor": "freehand-minimal-piglet-audit"
+  },
+  "items": [
+    {
+      "id": "tool:bash",
+      "category": "tool",
+      "name": "bash",
+      "description": "Single bash(command, description, timeout_s?) primitive with process-group cancellation, timeout, output logging, and middle-truncation",
+      "upstreamRef": "src/freehand/tools.py",
+      "required": true,
+      "tags": [
+        "core"
+      ]
+    },
+    {
+      "id": "cmd:freehand",
+      "category": "command",
+      "name": "/freehand",
+      "description": "Inspect Freehand harness status, editable transcript.json path, or reset the per-turn resource meter",
+      "upstreamRef": "piglets/freehand-minimal/piglet.yaml",
+      "required": true,
+      "tags": [
+        "command"
+      ]
+    },
+    {
+      "id": "prompt:system_prompt",
+      "category": "prompt",
+      "name": "system_prompt",
+      "description": "Minimal ~200-word FreeHand system prompt with {transcript_path} and image content block guidance",
+      "upstreamRef": "src/freehand/prompt.md",
+      "required": true,
+      "tags": [
+        "prompt"
+      ]
+    },
+    {
+      "id": "memory:editable_transcript",
+      "category": "memory",
+      "name": "editable_transcript",
+      "description": "Editable transcript.json memory written after each turn with adopt, prune persistence, and rollback on provider error",
+      "upstreamRef": "src/freehand/transcript.py",
+      "required": true,
+      "tags": [
+        "memory"
+      ]
+    },
+    {
+      "id": "memory:stock_session_projection",
+      "category": "memory",
+      "name": "stock_session_projection",
+      "description": "Project edited transcript state onto PiG stock session branches and restore across turns",
+      "upstreamRef": "components/freehand/extensions/freehand/stock_session.go",
+      "required": true,
+      "tags": [
+        "session"
+      ]
+    },
+    {
+      "id": "config:freehand_json",
+      "category": "config",
+      "name": "freehand.json",
+      "description": "Per-session freehand.json configuration for workdir, bash_timeout_s, tool_output_max_chars, status_line, context_window, and pricing_per_token",
+      "upstreamRef": "src/freehand/config.py",
+      "required": true,
+      "tags": [
+        "config"
+      ]
+    },
+    {
+      "id": "ui:resource_meter",
+      "category": "ui",
+      "name": "resource_meter",
+      "description": "Per-turn resource meter line tracking turn number, context size, token usage, cost, and elapsed time",
+      "upstreamRef": "src/freehand/meter.py",
+      "required": true,
+      "tags": [
+        "meter"
+      ]
+    },
+    {
+      "id": "ui:footer_context_comparison",
+      "category": "ui",
+      "name": "footer_context_comparison",
+      "description": "TUI footer showing workspace, original-vs-active context token comparison, usage stats, and model/thinking info",
+      "upstreamRef": "components/freehand/extensions/freehand/footer.go",
+      "required": true,
+      "tags": [
+        "tui"
+      ]
+    },
+    {
+      "id": "ui:bash_call_renderer",
+      "category": "ui",
+      "name": "bash_call_renderer",
+      "description": "Description-first bash tool call card renderer with Ctrl+O expansion and terminal escape sanitization",
+      "upstreamRef": "components/freehand/extensions/freehand/bash_render.go",
+      "required": true,
+      "tags": [
+        "tui"
+      ]
+    },
+    {
+      "id": "lifecycle:compaction_cancellation",
+      "category": "lifecycle",
+      "name": "compaction_cancellation",
+      "description": "Cancels automatic PiG compaction so the agent manages its own context via transcript.json",
+      "upstreamRef": "components/freehand/extensions/freehand/pig_events.go",
+      "required": true,
+      "tags": [
+        "lifecycle"
+      ]
+    }
+  ]
+}
