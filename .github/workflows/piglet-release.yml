@@ -1,0 +1,198 @@
+# Build a signed Piglet Binary on a native runner for each target, attest
+# provenance, and publish one GitHub Release. Adapted from PiG's
+# docs/examples/piglet-release.yml.
+#
+# This repository's Piglets select a sibling package, so each job stages a
+# copy before build or publish. The release tag is <piglet>/v<version>.
+name: Piglet release
+
+on:
+  workflow_call:
+    inputs:
+      release-tag:
+        description: Tag being published, for example freehand-minimal/v0.1.0
+        required: true
+        type: string
+      pig-ref:
+        description: PiG tag or full commit SHA that builds and publishes the Binaries
+        required: true
+        type: string
+      pig-repository:
+        description: Repository that holds the PiG source
+        required: false
+        type: string
+        default: MichaelKinsy/PiG
+    secrets:
+      piglet-signing-key:
+        description: Ed25519 private key PEM from pig piglet keygen
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Check the release tag
+    runs-on: ubuntu-24.04
+    outputs:
+      name: ${{ steps.parse.outputs.name }}
+      version: ${{ steps.parse.outputs.version }}
+    steps:
+      - name: Keep checked-out line endings
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Parse the tag
+        id: parse
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        run: |
+          set -euo pipefail
+          name="${RELEASE_TAG%%/*}"
+          version="${RELEASE_TAG#*/v}"
+          case "$name" in
+            freehand-minimal|freehand-enhanced) ;;
+            *) echo "unsupported Piglet tag: $RELEASE_TAG" >&2; exit 1 ;;
+          esac
+          if [ "$name/v$version" != "$RELEASE_TAG" ]; then
+            echo "tag must be <piglet>/v<version>: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          manifest="piglets/$name/piglet.yaml"
+          declared=$(awk '/^release:/{f=1} f && /^  version:/{print $2; exit}' "$manifest")
+          if [ "$declared" != "$version" ]; then
+            echo "$manifest release.version is $declared, tag is $version" >&2
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - {goos: linux, goarch: amd64, runner: ubuntu-24.04}
+          - {goos: linux, goarch: arm64, runner: ubuntu-24.04-arm}
+          - {goos: darwin, goarch: arm64, runner: macos-15}
+          - {goos: windows, goarch: amd64, runner: windows-2025}
+    steps:
+      - name: Keep checked-out line endings
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check out PiG
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ inputs.pig-repository }}
+          ref: ${{ inputs.pig-ref }}
+          path: .pig-src
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: .pig-src/go.mod
+          cache-dependency-path: .pig-src/go.sum
+      - name: Build PiG
+        shell: bash
+        run: mkdir -p .pig-bin && go -C .pig-src build -trimpath -o "../.pig-bin/pig$(go env GOEXE)" ./cmd/pig
+      - name: Build the signed Piglet Binary
+        shell: bash
+        env:
+          PIGLET_NAME: ${{ needs.prepare.outputs.name }}
+          PIGLET_SIGNING_KEY: ${{ secrets.piglet-signing-key }}
+          PIG_HOME: ${{ runner.temp }}/pig-home
+          PIG_SOURCE_ROOT: ${{ github.workspace }}/.pig-src
+          TARGET_OS: ${{ matrix.goos }}
+          TARGET_ARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          bash scripts/stage-piglets.sh
+          key="$RUNNER_TEMP/piglet-signing.key"
+          trap 'rm -f "$key"' EXIT
+          umask 077
+          printf '%s\n' "$PIGLET_SIGNING_KEY" > "$key"
+          exe="$(go env GOEXE)"
+          mkdir -p dist
+          "./.pig-bin/pig$exe" piglet build "dist/staged/piglets/${PIGLET_NAME}/piglet.yaml" \
+            --format binary --builder native \
+            --targets "$TARGET_OS/$TARGET_ARCH" --sign-key "$key" \
+            --out "dist/piglet-$TARGET_OS-$TARGET_ARCH$exe" --no-input
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/piglet-*
+      - name: Keep the Binary for publication
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: piglet-binary-${{ needs.prepare.outputs.name }}-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/piglet-*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish the GitHub Release
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 20
+    steps:
+      - name: Keep checked-out line endings
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check out PiG
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ inputs.pig-repository }}
+          ref: ${{ inputs.pig-ref }}
+          path: .pig-src
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: .pig-src/go.mod
+          cache-dependency-path: .pig-src/go.sum
+      - name: Build PiG
+        shell: bash
+        run: mkdir -p .pig-bin && go -C .pig-src build -trimpath -o ../.pig-bin/pig ./cmd/pig
+      - name: Collect every target's Binary
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: piglet-binary-${{ needs.prepare.outputs.name }}-*
+          path: artifacts
+          merge-multiple: true
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PIGLET_NAME: ${{ needs.prepare.outputs.name }}
+          PIGLET_SIGNING_KEY: ${{ secrets.piglet-signing-key }}
+          PIG_HOME: ${{ runner.temp }}/pig-home
+          PIG_SOURCE_ROOT: ${{ github.workspace }}/.pig-src
+        run: |
+          set -euo pipefail
+          bash scripts/stage-piglets.sh
+          key="$RUNNER_TEMP/piglet-signing.key"
+          trap 'rm -f "$key"' EXIT
+          umask 077
+          printf '%s\n' "$PIGLET_SIGNING_KEY" > "$key"
+          ./.pig-bin/pig piglet publish "dist/staged/piglets/${PIGLET_NAME}/piglet.yaml" \
+            --to github --repo "$GITHUB_REPOSITORY" \
+            --sign-key "$key" --artifacts artifacts \
+            --tag-prefix "${PIGLET_NAME}/" \
+            --commit "$GITHUB_SHA" --yes --no-input
