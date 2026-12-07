@@ -3,6 +3,7 @@ name: freehand-minimal
 description: "Go port of Microsoft Research's Freehand harness (arXiv:2612.02442) as a fused PiG Piglet: ~200-word prompt, single bash(command, timeout_s?) primitive, editable transcript.json memory, and per-turn resource meter."
 release:
   version: 0.1.1
+  changelog: ./CHANGELOG.md
 build:
   targets: [linux/amd64, linux/arm64, darwin/arm64, darwin/amd64, windows/amd64]
   extensionRealization: fused
@@ -28,3 +29,11 @@ discovery:
 # particular, MCP must not auto-activate CodeMode in the Minimal variant.
 strip:
   extensions: [codemode, tool-search, mcp]
+
+# Keep the startup minimal and clean without injecting extra tools, skills, or prompts.
+settings:
+  quietStartup: header
+  startupNoticeStyle: framed
+  startupChangelogMode: summary
+  autocompleteStyle: modern
+  autocompleteMaxVisible: 10

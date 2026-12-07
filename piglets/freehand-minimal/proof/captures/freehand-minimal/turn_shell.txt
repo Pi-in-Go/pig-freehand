@@ -1,0 +1,40 @@
+
+    ▄▄▄▄  ▄▄▄▄    v0.9.0+1.7.0
+   ▄▀▀▀▀▄▄▀▀▀▀▄   escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more
+  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀  Press ctrl+o to show full startup help.
+  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀  PiG can explain its own features and look up its docs. Ask it how to use or extend PiG.
+  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+    ▀▀▀▀▀▀▀▀▀▀
+
+
+ Run echo parity-ok in bash and reply with the output.
+
+
+
+ Run echo parity-ok in bash
+
+ parity-ok
+ [exit code: 0]
+
+ Took 0.0s
+
+
+ parity-ok
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/private/tmp/fleet-parity/pig-freehand/work
+ctx ~687 / 1.1m (0.1%) · ↑1.3k · ↓36 · $0.003 (sub)                                                 gpt-6.1-sol • medium

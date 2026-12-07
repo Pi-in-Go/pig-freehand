@@ -1,0 +1,40 @@
+
+    ▄▄▄▄  ▄▄▄▄    v0.9.0+1.7.0
+   ▄▀▀▀▀▄▄▀▀▀▀▄   escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more
+  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀  Press ctrl+o to show full startup help.
+  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀  PiG can explain its own features and look up its docs. Ask it how to use or extend PiG.
+  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+    ▀▀▀▀▀▀▀▀▀▀
+
+
+ Replace beta with BETA in notes.txt and reply done.
+
+
+
+ Replace beta with BETA in notes.txt
+
+ [exit code: 0]
+
+ Took 0.2s
+
+
+ done
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/private/tmp/fleet-parity/pig-freehand/work
+ctx ~714 / 1.1m (0.1%) · ↑1.3k · ↓74 · $0.003 (sub)                                                 gpt-6.1-sol • medium
