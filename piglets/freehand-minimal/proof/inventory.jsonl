@@ -1,0 +1,10 @@
+{"id": "cmd:freehand", "area": "command", "title": "/freehand", "tier": "unit-proven"}
+{"id": "config:freehand_json", "area": "config", "title": "freehand.json", "tier": "unit-proven"}
+{"id": "lifecycle:compaction_cancellation", "area": "lifecycle", "title": "compaction_cancellation", "tier": "unit-proven"}
+{"id": "memory:editable_transcript", "area": "memory", "title": "editable_transcript", "tier": "unit-proven"}
+{"id": "memory:stock_session_projection", "area": "memory", "title": "stock_session_projection", "tier": "unit-proven"}
+{"id": "prompt:system_prompt", "area": "prompt", "title": "system_prompt", "tier": "runtime-proven"}
+{"id": "tool:bash", "area": "tool", "title": "bash", "tier": "runtime-proven"}
+{"id": "ui:bash_call_renderer", "area": "ui", "title": "bash_call_renderer", "tier": "unit-proven"}
+{"id": "ui:footer_context_comparison", "area": "ui", "title": "footer_context_comparison", "tier": "unit-proven"}
+{"id": "ui:resource_meter", "area": "ui", "title": "resource_meter", "tier": "unit-proven"}
