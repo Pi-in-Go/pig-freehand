@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PIG_COMMIT: 'e7186534c817a2fde1c085338335a1b5064af8c0' # PiG feat/piglet-lock
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check out PiG
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: MichaelKinsy/PiG
+          ref: ${{ env.PIG_COMMIT }}
+          path: .pig-src
+          persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: .pig-src/.go-version
+          cache-dependency-path: '**/go.sum'
+
+      - name: Check gofmt
+        run: |
+          set -euo pipefail
+          unformatted=$(gofmt -l components piglets)
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet and test Go modules (-race)
+        run: |
+          set -euo pipefail
+          WORK_DIR=$(mktemp -d)
+          cat > "$WORK_DIR/go.work" <<EOF
+          go 1.26.0
+          use (
+            $PWD/components/freehand/extensions/freehand
+            $PWD/components/freehand/extensions/freehand-enhanced
+            $PWD/piglets/freehand-minimal/frontend
+            $PWD/piglets/freehand-enhanced/frontend
+          )
+          replace github.com/MichaelKinsy/PiG/extensions/sdk => $PWD/.pig-src/extensions/sdk
+          EOF
+          for mod in \
+            components/freehand/extensions/freehand \
+            components/freehand/extensions/freehand-enhanced \
+            piglets/freehand-minimal/frontend \
+            piglets/freehand-enhanced/frontend; do
+            GOWORK="$WORK_DIR/go.work" go -C "$mod" vet ./...
+            GOWORK="$WORK_DIR/go.work" GOOS=windows GOARCH=amd64 go -C "$mod" vet ./...
+            GOWORK="$WORK_DIR/go.work" go -C "$mod" test -count=1 -race ./...
+          done
+
+      - name: Build PiG
+        run: |
+          set -euo pipefail
+          mkdir -p .pig-bin
+          go -C .pig-src build -trimpath -o ../.pig-bin/pig ./cmd/pig
+
+      - name: Stage, validate, and build Piglets (linux/amd64)
+        env:
+          PIG_HOME: ${{ runner.temp }}/pig-home
+          PIG_SOURCE_ROOT: ${{ github.workspace }}/.pig-src
+        run: |
+          set -euo pipefail
+          sh scripts/stage-piglets.sh
+          ./.pig-bin/pig piglet validate dist/staged/piglets/freehand-minimal/piglet.yaml
+          ./.pig-bin/pig piglet validate dist/staged/piglets/freehand-enhanced/piglet.yaml
+          ./.pig-bin/pig piglet build dist/staged/piglets/freehand-minimal/piglet.yaml \
+            --format binary --targets linux/amd64 --out dist/freehand-minimal
+          ./.pig-bin/pig piglet build dist/staged/piglets/freehand-enhanced/piglet.yaml \
+            --format binary --targets linux/amd64 --out dist/freehand-enhanced
+          ./dist/freehand-minimal --version
+          ./dist/freehand-enhanced --version

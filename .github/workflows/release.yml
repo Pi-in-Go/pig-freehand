@@ -15,6 +15,6 @@ jobs:
     uses: ./.github/workflows/piglet-release.yml
     with:
       release-tag: ${{ github.ref_name }}
-      pig-ref: a055deee3db426a51148bbd8d655e0e3af44b5b1
+      pig-ref: e7186534c817a2fde1c085338335a1b5064af8c0
     secrets:
       piglet-signing-key: ${{ secrets.PIGLET_SIGNING_KEY }}

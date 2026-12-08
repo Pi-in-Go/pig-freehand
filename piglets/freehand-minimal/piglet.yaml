@@ -30,6 +30,10 @@ discovery:
 strip:
   extensions: [codemode, tool-search, mcp]
 
+slots:
+  frontend:
+    member: ./frontend
+
 # Keep the startup minimal and clean without injecting extra tools, skills, or prompts.
 settings:
   quietStartup: header

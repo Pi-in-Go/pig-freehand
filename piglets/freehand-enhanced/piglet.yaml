@@ -28,6 +28,10 @@ discovery:
   extensions: [workspace, user]
   skills: [workspace, user]
 
+slots:
+  frontend:
+    member: ./frontend
+
 settings:
   quietStartup: header
   startupNoticeStyle: framed
