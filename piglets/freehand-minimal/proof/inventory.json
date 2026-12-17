@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "upstream": {
     "name": "FreeHand",
-    "version": "0.1.1",
+    "version": "0.1.5",
     "repoUrl": "https://github.com/microsoft/FreeHand",
-    "commit": "a60d2bf0c0f1d26d81b2767942be0ee86b394fa9",
-    "extractedAt": "2026-12-05",
+    "commit": "50ffa8842478ff61982d1b2b543fe8486412566c",
+    "extractedAt": "2026-12-14",
     "extractor": "freehand-minimal-piglet-audit"
   },
   "items": [

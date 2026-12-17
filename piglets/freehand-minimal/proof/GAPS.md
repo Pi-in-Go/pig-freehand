@@ -1,7 +1,7 @@
 # pig-freehand Parity & Core Adoption Gaps
 
 ## Upstream Interactive Reference
-- **Upstream:** Microsoft Research `FreeHand` (`https://github.com/microsoft/FreeHand`, commit `a60d2bf0c0f1d26d81b2767942be0ee86b394fa9`, paper `arXiv:2612.02442`; recorded in `components/freehand/provenance.json`).
+- **Upstream:** Microsoft Research `FreeHand` (`https://github.com/microsoft/FreeHand`, version `0.1.5`, commit `50ffa8842478ff61982d1b2b543fe8486412566c`, paper `arXiv:2612.02442`; recorded in `components/freehand/provenance.json`).
 - **Interactive UI:** No runnable upstream interactive TUI binary is installed locally (upstream FreeHand is a minimal headless/Python harness around a ~200-word prompt, single `bash` tool, and editable `transcript.json`). Therefore the interactive reference is **plain PiG** (`~/.local/bin/pig-0.9.0`).
 - **Variants covered:** `freehand-minimal` and `freehand-enhanced`.
 

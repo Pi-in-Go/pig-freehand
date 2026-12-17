@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  PIG_COMMIT: 'e7186534c817a2fde1c085338335a1b5064af8c0' # PiG feat/piglet-lock
+  PIG_COMMIT: 'f60fd482c6cf5add50499e6d4850b88c6f783629' # PiG v0.9.5
 
 jobs:
   verify:
@@ -31,6 +31,17 @@ jobs:
           repository: MichaelKinsy/PiG
           ref: ${{ env.PIG_COMMIT }}
           path: .pig-src
+          persist-credentials: false
+
+      # The held pig-tern frontend imports the pre-migration SDK (PiG #612).
+      # Use it only for module checks; validate and fuse with the release CLI.
+      - name: Check out the legacy frontend SDK
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: Pi-in-Go/PiG
+          ref: e7186534c817a2fde1c085338335a1b5064af8c0
+          path: .pig-legacy
+          sparse-checkout: extensions/sdk
           persist-credentials: false
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
@@ -60,7 +71,8 @@ jobs:
             $PWD/piglets/freehand-minimal/frontend
             $PWD/piglets/freehand-enhanced/frontend
           )
-          replace github.com/MichaelKinsy/PiG/extensions/sdk => $PWD/.pig-src/extensions/sdk
+          replace github.com/Pi-in-Go/PiG/extensions/sdk => $PWD/.pig-src/extensions/sdk
+          replace github.com/MichaelKinsy/PiG/extensions/sdk => $PWD/.pig-legacy/extensions/sdk
           EOF
           for mod in \
             components/freehand/extensions/freehand \
