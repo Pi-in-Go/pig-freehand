@@ -3,7 +3,7 @@
 package enhanced
 
 import (
-	sdk "github.com/MichaelKinsy/PiG/extensions/sdk"
+	sdk "github.com/Pi-in-Go/PiG/extensions/sdk"
 	freehand "github.com/Pi-in-Go/pig-freehand/components/freehand/extensions/freehand"
 )
 

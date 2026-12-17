@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode"
 
-	sdk "github.com/MichaelKinsy/PiG/extensions/sdk"
-	"github.com/MichaelKinsy/PiG/extensions/sdk/tui"
+	sdk "github.com/Pi-in-Go/PiG/extensions/sdk"
+	"github.com/Pi-in-Go/PiG/extensions/sdk/tui"
 )
 
 // Keep shell syntax out of the collapsed card, but available with Ctrl+O.

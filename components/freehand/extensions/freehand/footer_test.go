@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/extensions/sdk/tui"
+	"github.com/Pi-in-Go/PiG/extensions/sdk/tui"
 )
 
 func TestFooterKeepsBothEstimatesInNarrowTerminal(t *testing.T) {

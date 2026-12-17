@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	sdk "github.com/MichaelKinsy/PiG/extensions/sdk"
+	sdk "github.com/Pi-in-Go/PiG/extensions/sdk"
 )
 
 func (s *runtimeState) syncTranscript(next transcriptState, host []transcriptMessage) error {
@@ -168,7 +168,8 @@ var messageSchemaPath = regexp.MustCompile(`\b(?:messages|input)(?:\[\d+\]|\.\d+
 func rejectsTranscriptEdit(status int, message string) bool {
 	lower := strings.ToLower(message)
 	if strings.Contains(lower, "reasoning_effort") || strings.Contains(lower, "context_length_exceeded") ||
-		strings.Contains(lower, "maximum context length") || strings.Contains(lower, "context window exceeded") {
+		strings.Contains(lower, "maximum context length") || strings.Contains(lower, "context window exceeded") ||
+		strings.Contains(lower, "exceeds the available context size") || strings.Contains(lower, "exceeded the model's context size") {
 		return false
 	}
 	if status == 400 || strings.HasPrefix(lower, "400:") ||

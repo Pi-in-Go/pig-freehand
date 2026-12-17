@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/MichaelKinsy/PiG/extensions/sdk"
+	sdk "github.com/Pi-in-Go/PiG/extensions/sdk"
 	freehand "github.com/Pi-in-Go/pig-freehand/components/freehand/extensions/freehand"
 )
 
@@ -483,5 +483,60 @@ func TestEnhancedPreservesNativePromptInputsAndToolSelection(t *testing.T) {
 	compact := h.emit(sdk.EventSessionBeforeCompact, map[string]any{})
 	if compact.Error != nil || compact.Result["cancel"] != true {
 		t.Fatal("Enhanced must retain model-managed context")
+	}
+}
+
+func TestOverflowErrorsDoNotTriggerTranscriptEditRollback(t *testing.T) {
+	cwd := t.TempDir()
+	sessionDir := filepath.Join(cwd, "fh-session")
+	h := startHost(t, freehand.NewForTest(time.Now, sessionDir), cwd)
+
+	_ = h.emit(sdk.EventSessionStart, map[string]any{})
+	_ = h.emit(sdk.EventTurnStart, map[string]any{})
+
+	msgs := []any{map[string]any{"role": "user", "content": "initial task"}}
+	if resp := h.emit(sdk.EventContext, map[string]any{"messages": msgs}); resp.Error != nil {
+		t.Fatalf("context 1: %+v", resp.Error)
+	}
+
+	transcriptPath := scratchTranscript(t, sessionDir)
+	edited, _ := json.MarshalIndent(map[string]any{"items": []any{map[string]any{"role": "user", "content": "pruned"}}}, "", " ")
+	if err := os.WriteFile(transcriptPath, edited, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if resp := h.emit(sdk.EventContext, map[string]any{"messages": msgs}); resp.Error != nil {
+		t.Fatalf("context 2: %+v", resp.Error)
+	}
+
+	_ = h.emit(sdk.EventAfterProviderResponse, map[string]any{"status": 400})
+	endResp := h.emit(sdk.EventTurnEnd, map[string]any{
+		"context": map[string]any{"contextMessages": msgs},
+		"message": map[string]any{
+			"role":         "assistant",
+			"stopReason":   "error",
+			"errorMessage": "400: exceeded the model's context size",
+		},
+	})
+	if endResp.Error != nil {
+		t.Fatalf("turn_end: %+v", endResp.Error)
+	}
+	raw, err := os.ReadFile(transcriptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "pruned") {
+		t.Fatalf("overflow error wrongly rolled back edited transcript: %s", raw)
+	}
+	settleResp := h.emit(sdk.EventAgentBeforeSettle, map[string]any{
+		"outcome": "error",
+		"context": map[string]any{"contextMessages": msgs},
+	})
+	if settleResp.Error != nil {
+		t.Fatalf("agent_before_settle: %+v", settleResp.Error)
+	}
+	if boundary, ok := settleResp.Result["_pigBoundaryResult"].(map[string]any); ok {
+		if cont, _ := boundary["continue"].(bool); cont {
+			t.Fatalf("overflow error should not trigger transcript-rollback retry: %+v", boundary)
+		}
 	}
 }
