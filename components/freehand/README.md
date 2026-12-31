@@ -1,6 +1,6 @@
 # @pi-in-go/pig-freehand
 
-Pure-Go [PiG](https://github.com/MichaelKinsy/PiG) extension implementing the **Freehand** agent harness from [*Freehand: The Bitter Lesson Comes to Agent Harnesses*](https://arxiv.org/abs/2612.02442) ([microsoft/FreeHand](https://github.com/microsoft/FreeHand)).
+Pure-Go [PiG](https://github.com/Pi-in-Go/PiG) 1.0.0 extension implementing the **Freehand** v0.2.2 agent harness from [*Freehand: The Bitter Lesson Comes to Agent Harnesses*](https://arxiv.org/abs/2612.02442) ([microsoft/FreeHand](https://github.com/microsoft/FreeHand)).
 
 ## Variants
 
@@ -15,7 +15,7 @@ For standalone loading, select **one** entrypoint with `pig -e <path-to-entrypoi
 ## What it does
 
 - **A1 (Strategy):** Uses Freehand's short runtime description on `before_agent_start` and fills in the active transcript path and PiG image syntax.
-- **A2 (Execution):** Exposes one `bash(command, description, timeout_s?)` tool. Commands in the same response run in order. Bash defaults to 120 seconds, accepts 1 to 86,400 seconds per call, and stops when PiG cancels the tool. The collapsed tool card shows the call's description; press Ctrl+O to reveal the raw command. Tool output keeps PiG's normal preview. Full shell output is available under `$FREEHAND_SESSION/log/outputs/` until the session closes.
+- **A2 (Execution):** Exposes one `bash(command, timeout_s?, description?)` tool. `description` is optional in the schema and execution accepts its omission. Commands in the same response run in order. Bash defaults to 120 seconds, accepts 1 to 86,400 seconds per call, and stops when PiG cancels the tool. When supplied, the collapsed tool card shows the call's description; press Ctrl+O to reveal the raw command. Tool output keeps PiG's normal preview. Full shell output is available under `$FREEHAND_SESSION/log/outputs/` until the session closes.
 - **A3 (Memory and meter):** Cancels PiG's automatic compaction and checks the temporary `transcript.json` for edits. Malformed edits restore the previous working context. When the provider rejects an edit with a recognized validation error, Freehand restores the last accepted context and retries through PiG. Accepted edits and meter messages are saved through the PiG SDK in the native session file.
 
 The transcript uses PiG message objects under `items`. To add a PNG, place a block like `{"type":"image","mimeType":"image/png","data":"BASE64"}` in a user message's `content` array. PiG encodes it for the selected provider.
@@ -42,3 +42,7 @@ The configuration accepts these keys.
 - `status_line` (bool, default `true`) — add one `[harness]` message after each completed model turn
 - `context_window` (int) — explicit context window size for status-line display
 - `pricing_per_token` (object: `input`, `cached_input`, `cache_write`, `output`) — override built-in model list prices
+- `progress_updates` (bool, default `true`) — brief progress-report preference parsed for FreeHand config parity
+- `next_question` (bool, default `false`) — suggest a follow-up question preference parsed for FreeHand config parity
+- `instruction_fallbacks` (array of file names, default `["CLAUDE.md"]`; `[]` disables) — alternative instruction files when `AGENTS.md` is absent; entries must be plain visible file names
+- `image_max_bytes` (int, default `4000000`, range `1024..4000000`) — image size limit clamped to the upstream range

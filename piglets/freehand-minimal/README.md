@@ -1,6 +1,6 @@
 # freehand-minimal
 
-A minimal Freehand agent for PiG: Bash execution, editable conversation memory, and resource metering.
+A minimal Freehand agent for PiG 1.0.0: Bash execution, editable conversation memory, and resource metering. Tracks upstream `microsoft/FreeHand` v0.2.2 (`7e035826`).
 
 This agent uses the short Freehand prompt and disables CodeMode, MCP, and ambient extension and skill discovery. PiG's native built-in tools are not exposed.
 

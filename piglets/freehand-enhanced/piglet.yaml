@@ -2,10 +2,9 @@
 # The freehand origin is the thin entrypoint: Piglet YAML cannot pass the
 # prompt-composition flag.
 name: freehand-enhanced
-description: "Freehand Enhanced: editable memory and resource metering with CodeMode, MCP, and skills."
+description: "Freehand v0.2.2 Enhanced for PiG 1.0.0: editable memory and resource metering with CodeMode, MCP, and skills."
 release:
   version: 0.1.1
-  changelog: ./CHANGELOG.md
 build:
   targets: [linux/amd64, linux/arm64, darwin/arm64, darwin/amd64, windows/amd64]
   extensionRealization: fused
@@ -34,7 +33,3 @@ slots:
 
 settings:
   quietStartup: header
-  startupNoticeStyle: framed
-  startupChangelogMode: summary
-  autocompleteStyle: modern
-  autocompleteMaxVisible: 10

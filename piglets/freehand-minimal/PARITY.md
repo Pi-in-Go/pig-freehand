@@ -5,9 +5,9 @@
 ## Upstream Pin
 
 - **Name:** `FreeHand`
-- **Version:** `0.1.1`
+- **Version:** `0.2.2`
 - **Repo:** https://github.com/microsoft/FreeHand
-- **Commit:** `a60d2bf0c0f1d26d81b2767942be0ee86b394fa9`
+- **Commit:** `7e03582689beb0a696d5d593b6a59aee8b68107b`
 
 ## Summary
 

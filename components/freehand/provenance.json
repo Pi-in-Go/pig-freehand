@@ -23,7 +23,8 @@
         "Jihua Zhu",
         "Chong Luo"
       ],
-      "revision": "a60d2bf0c0f1d26d81b2767942be0ee86b394fa9",
+      "version": "0.2.2",
+      "revision": "7e03582689beb0a696d5d593b6a59aee8b68107b",
       "path": "src/freehand/prompt.md"
     }
   ]

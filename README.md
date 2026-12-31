@@ -15,7 +15,7 @@
 
 ---
 
-`pig-freehand` implements [Microsoft Research's FreeHand](https://github.com/microsoft/FreeHand) ([paper](https://arxiv.org/abs/2612.02442)) for [PiG](https://github.com/MichaelKinsy/PiG), combining a minimal prompt, shell execution, editable conversation memory, and resource metering.
+`pig-freehand` implements [Microsoft Research's FreeHand](https://github.com/microsoft/FreeHand) v0.2.2 ([paper](https://arxiv.org/abs/2612.02442)) for [PiG](https://github.com/Pi-in-Go/PiG) 1.0.0, combining a minimal prompt, shell execution, editable conversation memory, and resource metering.
 
 ## Agents
 
@@ -57,4 +57,4 @@ docs/                       Development and release guides
 
 ## Upstream and license
 
-Adapted from [microsoft/FreeHand](https://github.com/microsoft/FreeHand/tree/a60d2bf0c0f1d26d81b2767942be0ee86b394fa9) (Microsoft Research). Licensed under [MIT](LICENSE); see [`components/freehand/provenance.json`](components/freehand/provenance.json).
+Adapted from [microsoft/FreeHand](https://github.com/microsoft/FreeHand/tree/7e03582689beb0a696d5d593b6a59aee8b68107b) (Microsoft Research). Licensed under [MIT](LICENSE); see [`components/freehand/provenance.json`](components/freehand/provenance.json).

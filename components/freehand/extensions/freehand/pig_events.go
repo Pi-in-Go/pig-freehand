@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	sdk "github.com/MichaelKinsy/PiG/extensions/sdk"
+	sdk "github.com/Pi-in-Go/PiG/extensions/sdk"
 )
 
 func decodePiG[T any](value any) (T, error) {
