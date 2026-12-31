@@ -1,6 +1,6 @@
 # freehand-enhanced
 
-A Freehand agent with CodeMode, configured MCP servers, and workspace and user extensions and skills.
+A Freehand agent for PiG 1.0.0 with CodeMode, configured MCP servers, and workspace and user extensions and skills. Tracks upstream `microsoft/FreeHand` v0.2.2 (`7e035826`).
 
 The agent preserves PiG's project, skill, and extension instructions alongside Freehand's editable conversation memory and resource meter. PiG's native built-in tools remain disabled, including through CodeMode.
 

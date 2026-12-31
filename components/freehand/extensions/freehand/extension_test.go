@@ -40,6 +40,17 @@ func TestRegistrationSingleBashToolAndHandlers(t *testing.T) {
 	if tool.Name != "bash" {
 		t.Fatalf("expected single tool named bash, got %q", tool.Name)
 	}
+	var schema struct {
+		Parameters struct {
+			Required []string `json:"required"`
+		} `json:"parameters"`
+	}
+	if err := json.Unmarshal(h.register.Tools[0], &schema); err != nil {
+		t.Fatalf("unmarshal bash schema: %v", err)
+	}
+	if !slices.Equal(schema.Parameters.Required, []string{"command"}) {
+		t.Fatalf("bash schema must require only command (description is optional), got %v", schema.Parameters.Required)
+	}
 
 	h.mu.Lock()
 	h.activeTools = []string{"bash", "other_tool"}

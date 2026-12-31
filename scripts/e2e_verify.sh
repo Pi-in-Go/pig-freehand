@@ -39,14 +39,14 @@ cp "$EXT_DIR/go.mod" "$TEST_DIR/freehand.mod"
 (
   cd "$EXT_DIR"
   go mod edit -modfile="$TEST_DIR/freehand.mod" \
-    -replace="github.com/MichaelKinsy/PiG/extensions/sdk=$SDK_DIR"
+    -replace="github.com/Pi-in-Go/PiG/extensions/sdk=$SDK_DIR"
   export GOWORK=off
   go test -modfile="$TEST_DIR/freehand.mod" -race -count=1 -v .
 
   echo "=== 4. Compile the thin Enhanced entrypoint ==="
   cp "$REPO_ROOT/components/freehand/extensions/freehand-enhanced/go.mod" "$TEST_DIR/enhanced.mod"
   go mod edit -modfile="$TEST_DIR/enhanced.mod" \
-    -replace="github.com/MichaelKinsy/PiG/extensions/sdk=$SDK_DIR" \
+    -replace="github.com/Pi-in-Go/PiG/extensions/sdk=$SDK_DIR" \
     -replace="github.com/Pi-in-Go/pig-freehand/components/freehand/extensions/freehand=$EXT_DIR"
   (
     cd "$REPO_ROOT/components/freehand/extensions/freehand-enhanced"

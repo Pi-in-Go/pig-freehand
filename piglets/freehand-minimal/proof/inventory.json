@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "upstream": {
     "name": "FreeHand",
-    "version": "0.1.5",
+    "version": "0.2.2",
     "repoUrl": "https://github.com/microsoft/FreeHand",
-    "commit": "50ffa8842478ff61982d1b2b543fe8486412566c",
-    "extractedAt": "2026-12-14",
+    "commit": "7e03582689beb0a696d5d593b6a59aee8b68107b",
+    "extractedAt": "2026-12-31",
     "extractor": "freehand-minimal-piglet-audit"
   },
   "items": [
@@ -13,7 +13,7 @@
       "id": "tool:bash",
       "category": "tool",
       "name": "bash",
-      "description": "Single bash(command, description, timeout_s?) primitive with process-group cancellation, timeout, output logging, and middle-truncation",
+      "description": "Single bash(command, timeout_s?, description?) primitive with optional description, process-group cancellation, timeout, output logging, and middle-truncation",
       "upstreamRef": "src/freehand/tools.py",
       "required": true,
       "tags": [
@@ -68,7 +68,7 @@
       "id": "config:freehand_json",
       "category": "config",
       "name": "freehand.json",
-      "description": "Per-session freehand.json configuration for workdir, bash_timeout_s, tool_output_max_chars, status_line, context_window, and pricing_per_token",
+      "description": "Per-session freehand.json configuration for workdir, bash_timeout_s, tool_output_max_chars, status_line, context_window, pricing_per_token, progress_updates, next_question, instruction_fallbacks, and image_max_bytes",
       "upstreamRef": "src/freehand/config.py",
       "required": true,
       "tags": [

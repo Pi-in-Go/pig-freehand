@@ -57,9 +57,9 @@ func (s *runtimeState) registerTools(ext *sdk.Extension) {
 			"properties": map[string]property{
 				"command":     {Type: "string", Description: "Bash command to execute via bash -lc."},
 				"timeout_s":   {Type: "integer", Description: "Seconds before the command process group is killed (" + timeoutDescription + ")."},
-				"description": {Type: "string", Description: "Briefly describe what the command does, in the user's language."},
+				"description": {Type: "string", Description: "Optional: briefly describe what the command does, in the user's language."},
 			},
-			"required":             []string{"command", "description"},
+			"required":             []string{"command"},
 			"additionalProperties": false,
 		},
 		Execute: s.executeBash,

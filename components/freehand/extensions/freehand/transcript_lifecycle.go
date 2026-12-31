@@ -163,13 +163,26 @@ func (s *runtimeState) restoreStockBranch(ctx sdk.Context) error {
 	return nil
 }
 
-var messageSchemaPath = regexp.MustCompile(`\b(?:messages|input)(?:\[\d+\]|\.\d+)\.content\b`)
+var (
+	messageSchemaPath   = regexp.MustCompile(`\b(?:messages|input)(?:\[\d+\]|\.\d+)\.content\b`)
+	contextOverflowBody = regexp.MustCompile(`(?i)context[_ ](?:length|window).*(?:exceed|limit)|exceeds.*context (?:window|length)|maximum context|prompt (?:is )?too long|input token count.*exceeds|maximum prompt length|prompt token limit exceeded|exceeded model token limit|context window exceeds|reduce the length of the messages|exceeds the available context size|exceeded the model's context size`)
+	overflowRateLimit   = regexp.MustCompile(`(?i)rate limit|too many requests|throttl`)
+)
+
+// Provider errors that mean the context window is full. HTTP 413 alone is a
+// request-size limit, not a context overflow, so only explicit context or
+// prompt token-limit errors count.
+func isContextOverflow(message string) bool {
+	if overflowRateLimit.MatchString(message) {
+		return false
+	}
+	return strings.Contains(strings.ToLower(message), "context_length_exceeded") ||
+		contextOverflowBody.MatchString(message)
+}
 
 func rejectsTranscriptEdit(status int, message string) bool {
 	lower := strings.ToLower(message)
-	if strings.Contains(lower, "reasoning_effort") || strings.Contains(lower, "context_length_exceeded") ||
-		strings.Contains(lower, "maximum context length") || strings.Contains(lower, "context window exceeded") ||
-		strings.Contains(lower, "exceeds the available context size") || strings.Contains(lower, "exceeded the model's context size") {
+	if strings.Contains(lower, "reasoning_effort") || isContextOverflow(message) {
 		return false
 	}
 	if status == 400 || strings.HasPrefix(lower, "400:") ||

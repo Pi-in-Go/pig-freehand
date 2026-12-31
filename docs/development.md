@@ -7,7 +7,7 @@
 - A POSIX shell and standard command-line utilities for staging.
 - A configured model provider for interactive sessions.
 
-The repository includes a devenv environment for development and testing. The extension declares PiG SDK v0.9.0; PiG stages its SDK for the verification suite.
+The repository includes a devenv environment for development and testing. The extension targets PiG 1.0.0 and declares PiG SDK v0.9.6; PiG stages its SDK for the verification suite.
 
 ## Run from source
 

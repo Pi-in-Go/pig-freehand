@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	fe "github.com/MichaelKinsy/PiG/extensions/sdk/frontend"
 	"github.com/MichaelKinsy/pigpen/piglets/pig-tern/frontend/terntest"
+	fe "github.com/Pi-in-Go/PiG/extensions/sdk/frontend"
 )
 
 func mustMarshalFH(t *testing.T, v any) string {
