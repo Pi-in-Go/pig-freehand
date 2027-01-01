@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Pi-in-Go/pig-freehand/master/assets/card.webp" alt="pig-freehand — PiG Piglet" width="100%">
+</p>
+
 <h1 align="center">pig-freehand</h1>
 
 <p align="center">

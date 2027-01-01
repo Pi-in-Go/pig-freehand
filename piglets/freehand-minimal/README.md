@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Pi-in-Go/pig-freehand/master/assets/card.webp" alt="pig-freehand — PiG Piglet" width="100%">
+</p>
+
 # freehand-minimal
 
 A minimal Freehand agent for PiG 1.0.0: Bash execution, editable conversation memory, and resource metering. Tracks upstream `microsoft/FreeHand` v0.2.2 (`7e035826`).
