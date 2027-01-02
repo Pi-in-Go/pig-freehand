@@ -62,3 +62,7 @@ docs/                       Development and release guides
 ## Upstream and license
 
 Adapted from [microsoft/FreeHand](https://github.com/microsoft/FreeHand/tree/7e03582689beb0a696d5d593b6a59aee8b68107b) (Microsoft Research). Licensed under [MIT](LICENSE); see [`components/freehand/provenance.json`](components/freehand/provenance.json).
+
+## Trademark
+
+PiG is an independent project inspired by Pi. Pi is a trademark of Earendil Inc. PiG is not affiliated with, endorsed by, or sponsored by Earendil Inc.
